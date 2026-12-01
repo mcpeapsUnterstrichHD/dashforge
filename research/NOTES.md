@@ -211,7 +211,39 @@ file ranks (`_path_rank`), base64 decoding of k8s Secrets, Zhipu `id.secret`
 extraction, Moonshot/Kimi context acceptance, and a DuckDuckGo web source for
 Chinese blog platforms.
 
-## 9. Source URLs
+## 9. Real-time GitHub firehose (2026)
+
+Source: https://docs.github.com/en/rest/activity/events?apiVersion=2022-11-28
+
+- `GET /events` returns up to 300 events/page (max 100 per_page), 10 pages,
+  events from the last 30 days. Optimised for polling with `ETag` /
+  `If-None-Match` (304 does not consume rate limit) and `X-Poll-Interval`.
+- **Latency caveat:** "This API is not built to serve real-time use cases.
+  Depending on the time of day, event latency can be anywhere from 30s to 6h."
+  → combine with code-search `sort=indexed` freshness and commit search.
+- Event types we harvest:
+  - `PublicEvent` (repo made public) → instant repo mining (old secrets exposed).
+  - `CreateEvent` (ref_type=repository) → instant repo mining.
+  - `ForkEvent` → mine forkee (forks carry keys).
+  - `PushEvent` → fetch commit diffs; 2026 payload schema may only carry
+    `repository_id/push_id/ref/head/before`, so fall back to
+    `GET /repos/{repo}/commits/{head}` when `payload.commits` is absent.
+    Filter by AI repo-name/message hints to stay within core quota.
+  - `PullRequestEvent` (opened/synchronize/reopened/edited) → fetch `.patch`,
+    extract added lines + PR body.
+  - `IssuesEvent`, `IssueCommentEvent`, `CommitCommentEvent`,
+    `PullRequestReviewCommentEvent`, `PullRequestReviewEvent`,
+    `DiscussionEvent`, `ReleaseEvent` → extract bodies/diff hunks.
+- Core quota: 5000/h/token × 12 tokens = 60k/h. Polling 3 pages/30s ≈ 360
+  events/min is cheap; commit-detail fetches are the main cost, hence filtering.
+
+**Why realtime matters for yield:** GitGuardian 2026 shows 64% of 2022 valid
+secrets are still active, but DashScope/QwenCloud free quota now requires payment
+details, so most *old* leaked keys are revoked/arrearage/unpurchased. Fresh keys
+caught at push time (before rotation) are the ones that still generate. The
+firehose + `sort=indexed` freshness + hourly commit search is the 100+/day engine.
+
+## 10. Source URLs
 - https://www.alibabacloud.com/help/en/model-studio/models
 - https://www.alibabacloud.com/help/en/model-studio/text-generation-model
 - https://www.alibabacloud.com/help/en/model-studio/regions

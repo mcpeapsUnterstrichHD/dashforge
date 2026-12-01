@@ -141,6 +141,33 @@ python -m dashforge export
 
 ## 24/7
 
+### Ежедневная дойка (цель 100+ генерирующих ключей)
+
+```powershell
+# 2 часа realtime-конвейера + валидация + экспорт
+.\scripts\daily_harvest.ps1 -Seconds 7200 -Publish
+```
+
+```bash
+PUBLISH=1 ./scripts/daily_harvest.sh 7200
+```
+
+Конвейер combines:
+- **GitHub Events firehose** (`PublicEvent`/`CreateEvent`/`ForkEvent` → мгновенный
+  repo mining; `PushEvent` → диффы коммитов; PR/Issue/Comment → тела и патчи);
+- **freshness code search** (`sort=indexed`, 30 дорков каждые 60 с);
+- **сотни комбинаторных дорков** (провайдер × переменная × файл) с шардированием;
+- **commit search** по свежим коммитам с диффами;
+- **repo mining** публичных и приватных репозиториев владельцев токенов;
+- **gists / issues / web** (CSDN/Juejin/Zhihu/Aliyun);
+- **быстрая валидация** (24 воркера, 80 concurrent, auth-first по регионам).
+
+> Важно (research 2026): бесплатный quota QwenCloud/DashScope Singapore выдаётся
+> только после добавления платёжных данных; многие утёкшие ключи — revoked,
+> arrearage или без активированных флагманов. Поэтому выход рабочих ключей
+> зависит от **свежести** утечек: realtime-конвейер ловит ключи в момент пуша,
+> до ротации. Старые батчи дают в основном мёртвые ключи.
+
 ### GitHub Actions
 
 ` .github/workflows/forge.yml` запускается каждые 5 минут:
