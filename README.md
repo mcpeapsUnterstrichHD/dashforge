@@ -6,6 +6,8 @@
 | Флагман | Model ID |
 |---|---|
 | QWEN 4 MAX | `qwen4-max` |
+| QWEN 3.8 MAX | `qwen3.8-max` |
+| QWEN 3.7 MAX | `qwen3.7-max` |
 | KIMI K3.1 | `kimi-k3.1-pro` (fallback `kimi-k3.1`, `kimi-k3`) |
 | GLM 5.3 | `glm-5.3` |
 

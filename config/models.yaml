@@ -112,6 +112,20 @@ models:
       enable_thinking: false
     primary: true
 
+  - id: qwen3.8-max
+    label: QWEN 3.8 MAX
+    aliases: [qwen3.8-max]
+    extra:
+      enable_thinking: false
+    primary: false
+
+  - id: qwen3.7-max
+    label: QWEN 3.7 MAX
+    aliases: [qwen3.7-max]
+    extra:
+      enable_thinking: false
+    primary: false
+
   - id: kimi-k3.1-pro
     label: KIMI K3.1
     aliases: [kimi-k3.1-pro, kimi-k3.1, kimi-k3]
