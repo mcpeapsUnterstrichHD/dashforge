@@ -17,6 +17,11 @@ KEY_RE = re.compile(
 )
 VAR_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]{1,48})\s*[:=]\s*[\"']?\s*$")
 ZHIPU_RE = re.compile(r"(?<![A-Za-z0-9])([0-9a-f]{32}\.[A-Za-z0-9_\-]{16,})(?![A-Za-z0-9])")
+LTAI_RE = re.compile(r"(?<![A-Za-z0-9])LTAI[A-Za-z0-9]{20}(?![A-Za-z0-9])")
+AK_SECRET_RE = re.compile(
+    r"(?i)(accesskeysecret|access_key_secret|secretaccesskey|secretkey|ak_secret|access_key_secret_key|secret)"
+    r"\s*[:=]\s*[\"']?([A-Za-z0-9]{20,60})"
+)
 
 # --- decoding patterns (base64 / hex / Basic / concatenation / escapes) ------
 B64_RE = re.compile(r"(?<![A-Za-z0-9+/])([A-Za-z0-9+/]{20,}={0,2})(?![A-Za-z0-9+/=])")
@@ -363,6 +368,32 @@ def extract_from_text(text: str, path: str = "", _allow_decode: bool = True) -> 
                 var=var or None,
                 context=" ".join(window.split())[:400],
                 score=0.9,
+            )
+        )
+
+    # Alibaba Cloud AccessKey pairs: LTAI… + AccessKeySecret.  These can be used
+    # with ModelStudio OpenAPI CreateApiKey to mint fresh DashScope keys.
+    for m in LTAI_RE.finditer(text):
+        ak = m.group(0)
+        line, window, var = _line_context(text, m.start(), m.end(), radius=4)
+        sm = AK_SECRET_RE.search(window)
+        if not sm:
+            continue
+        secret = sm.group(2)
+        if PLACEHOLDER_RE.search(secret) or len(set(secret)) < 8:
+            continue
+        combined = f"{ak}:{secret}"
+        if combined in seen:
+            continue
+        seen.add(combined)
+        out.append(
+            Extracted(
+                key=combined,
+                kind="aliyun_ak",
+                confidence=0.95,
+                var="AccessKeyId",
+                context=" ".join(window.split())[:400],
+                score=0.95,
             )
         )
 

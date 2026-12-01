@@ -623,16 +623,31 @@ class Harvester:
     # ----------------------------------------------------------- repo search
     async def poll_repo_search_once(self) -> int:
         added = 0
+        pages = int(self.settings.harvest_cfg.get("repo_search_pages", 10))
+        sem = asyncio.Semaphore(8)
+
+        async def one(q: str, page: int) -> int:
+            async with sem:
+                if self._stop.is_set():
+                    return 0
+                try:
+                    data = await self.pool.search_repos(q, page=page, per_page=100)
+                except GitHubError as exc:
+                    log.debug("repo search failed %s p%s: %s", q, page, exc)
+                    return 0
+                n = 0
+                for item in data.get("items", [])[:100]:
+                    full = item.get("full_name")
+                    if full and self.db.add_repo(full, q, 120):
+                        n += 1
+                return n
+
+        tasks = []
         for q in REPO_SEARCH_QUERIES:
-            try:
-                data = await self.pool.search_repos(q, page=1, per_page=50)
-            except GitHubError as exc:
-                log.debug("repo search failed %s: %s", q, exc)
-                continue
-            for item in data.get("items", [])[:50]:
-                full = item.get("full_name")
-                if full and self.db.add_repo(full, q, 120):
-                    added += 1
+            for page in range(1, pages + 1):
+                tasks.append(one(q, page))
+        results = await asyncio.gather(*tasks)
+        added = sum(results)
         return added
 
     async def run_repo_search(self) -> None:

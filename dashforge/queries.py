@@ -305,16 +305,53 @@ ISSUE_KEYWORDS = [
 ]
 
 # Repository search is not capped at 1000 and supports pushed: dates.
-REPO_SEARCH_QUERIES = [
-    "dashscope pushed:>2026-09-01",
-    "qwen4-max pushed:>2026-09-01",
-    "qwen dashscope pushed:>2026-09-01",
-    "bailian pushed:>2026-09-01",
-    "kimi-k3.1 pushed:>2026-09-01",
-    "glm-5.3 pushed:>2026-09-01",
-    "model-studio qwen pushed:>2026-09-01",
-    "dashscope-intl pushed:>2026-09-01",
+REPO_SEARCH_KEYWORDS = [
+    # Alibaba / Qwen / DashScope
+    "dashscope", "qwen", "qwen4", "qwen-max", "qwen-plus", "qwen-flash", "qwen-vl",
+    "qwen-code", "qwen-agent", "bailian", "tongyi", "alibaba", "aliyun", "modelstudio",
+    "model-studio", "modelscope", "dashscope-intl", "qwencloud", "qwen-api",
+    "tongyi-qianwen", "qianwen", "cosyvoice", "funasr", "paraformer", "wan2.7",
+    # Moonshot / Kimi / Zhipu
+    "moonshot", "kimi", "kimi-k3", "kimi-code", "zhipu", "bigmodel", "glm", "glm-5",
+    "z.ai", "zai-sdk", "glm-coding", "zhipuai",
+    # LLM apps / agents / RAG
+    "llm", "ai-agent", "agent", "agents", "rag", "retrieval", "langchain",
+    "llamaindex", "autogen", "crewai", "metagpt", "agentscope", "semantic-kernel",
+    "haystack", "dspy", "promptflow", "flowise", "langflow",
+    # Chinese AI platforms / wrappers
+    "dify", "fastgpt", "lobechat", "nextchat", "open-webui", "one-api", "new-api",
+    "litellm", "ragflow", "maxkb", "bisheng", "chatbox", "cherry-studio",
+    "chatgpt", "openai", "claude", "claude-code", "codex", "openclaw", "autoclaw",
+    "qoder", "zcode", "cursor", "continue", "aider", "cline", "roo", "kilo",
+    "windsurf", "codeium", "tabnine", "copilot", "mcp", "model-context-protocol",
+    "mcp-server", "opencode", "aider-chat",
+    # Infra / gateways / routers
+    "openrouter", "siliconflow", "novita", "deepinfra", "together", "fireworks",
+    "groq", "perplexity", "xai", "mistral", "cohere", "portkey", "helicone",
+    "langfuse", "braintrust", "litellm-proxy", "api-gateway", "llm-gateway",
+    "ai-gateway", "model-proxy", "llm-proxy", "openai-proxy", "claude-proxy",
+    # ML / speech / vision / notebooks
+    "huggingface", "gradio", "streamlit", "ollama", "vllm", "text-generation",
+    "speech-to-text", "text-to-speech", "tts", "asr", "embedding", "vector",
+    "faiss", "milvus", "chroma", "qdrant", "weaviate", "pinecone", "notebook",
+    "jupyter", "colab", "kaggle", "deepseek", "minimax", "stepfun", "baichuan",
+    "spark", "hunyuan", "ernie", "doubao", "volcengine", "ark",
 ]
+
+
+def repo_search_queries() -> list[str]:
+    from datetime import datetime, timedelta, timezone
+
+    since = (datetime.now(timezone.utc) - timedelta(days=150)).strftime("%Y-%m-%d")
+    out = []
+    for kw in REPO_SEARCH_KEYWORDS:
+        out.append(f"{kw} pushed:>{since}")
+        out.append(f"topic:{kw} pushed:>{since}")
+        out.append(f"{kw} in:readme pushed:>{since}")
+    return out
+
+
+REPO_SEARCH_QUERIES = repo_search_queries()
 
 
 def generate_dorks() -> list[str]:
@@ -421,6 +458,47 @@ def generate_dorks() -> list[str]:
     add('"sk-" extension:ipynb "dashscope"')
     add('"sk-" extension:tfstate')
     add('"sk-" extension:log "dashscope"')
+    # Shai-Hulud / infostealer exfil dumps (valid secrets at rest)
+    add('"Sha1-Hulud: The Second Coming"')
+    add('"shai-hulud" "sk-"')
+    add('filename:environment.json "sk-"')
+    add('filename:cloud.json "sk-"')
+    add('filename:contents.json "sk-"')
+    add('filename:truffleSecrets.json "sk-"')
+    add('filename:actionsSecrets.json')
+    add('"environment.json" "DASHSCOPE_API_KEY"')
+    add('"environment.json" "MOONSHOT_API_KEY"')
+    add('"environment.json" "QWEN"')
+    add('"cloud.json" "LTAI"')
+    # Alibaba Cloud AccessKey pairs (can mint fresh DashScope keys via OpenAPI)
+    add('"LTAI" "AccessKeySecret"')
+    add('"LTAI" "AccessKeyId"')
+    add('"LTAI" "dashscope"')
+    add('"LTAI" "aliyun"')
+    add('"LTAI" filename:.env')
+    add('"LTAI" filename:config.json')
+    add('"LTAI" filename:credentials')
+    add('"LTAI" extension:tfvars')
+    add('"LTAI" path:.aliyun')
+    add('"LTAI" path:.github')
+    add('"ALIBABA_CLOUD_ACCESS_KEY_ID"')
+    add('"ALIBABA_CLOUD_ACCESS_KEY_SECRET"')
+    add('"ALIBABA_ACCESS_KEY_ID"')
+    add('"ALIBABA_ACCESS_KEY_SECRET"')
+    add('"ALICLOUD_ACCESS_KEY"')
+    add('"ALICLOUD_SECRET_KEY"')
+    add('"ALIYUN_ACCESSKEYID"')
+    add('"ALIYUN_ACCESSKEYSECRET"')
+    add('"accessKeyId" "accessKeySecret" "dashscope"')
+    add('"aliyun" "accessKeyId" "accessKeySecret"')
+    # key pools / aggregator repos
+    add('"free" "DASHSCOPE_API_KEY"')
+    add('"free" "qwen" "sk-"')
+    add('"api key pool" "qwen"')
+    add('"qwen keys" "sk-"')
+    add('"moonshot keys" "sk-"')
+    add('"glm keys"')
+    add('"one-api" "free" "key"')
     return out
 
 

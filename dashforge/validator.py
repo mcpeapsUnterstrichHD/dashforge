@@ -226,6 +226,8 @@ class Validator:
     async def validate_key(self, row) -> str:
         key = row["key"]
         kind = row["kind"]
+        if kind == "aliyun_ak":
+            return await self._validate_aliyun_ak(row)
         if kind == "gateway" and row["endpoint"]:
             regions = [
                 Region(
@@ -372,6 +374,51 @@ class Validator:
                 self.stats.inc("keys_dead")
         log.debug("key %s -> %s (%s)", mask_key(key), status, categories)
         return status
+
+    async def _validate_aliyun_ak(self, row) -> str:
+        key = row["key"]
+        try:
+            ak_id, secret = key.split(":", 1)
+        except ValueError:
+            self.db.finish_key(key, "dead", next_check=self._next_check("dead"))
+            return "dead"
+        from .aliyun_openapi import query_balance, validate_and_create
+
+        res = await validate_and_create(ak_id, secret, create=True)
+        if not res.get("valid"):
+            self.db.finish_key(key, "dead", error_code="invalid_access_key", next_check=self._next_check("dead"))
+            return "dead"
+        balance = await query_balance(ak_id, secret)
+        new_key = res.get("created_key")
+        proof = {
+            "key": key,
+            "type": "aliyun_ak",
+            "list_api_keys": res.get("list_response"),
+            "balance": balance,
+            "create_response": res.get("create_response"),
+            "created_key": new_key,
+            "checked_at": iso_ms(),
+        }
+        if new_key:
+            self.db.add_key(
+                new_key,
+                "standard",
+                source="aliyun_createapi",
+                repo=row["repo"],
+                path=row["path"],
+                url=row["url"],
+                confidence=1.0,
+            )
+            self._save_evidence(key, proof)
+            self.db.finish_key(key, "working", error_code=None, next_check=self._next_check("working"), proof=proof)
+            log.info("ALIBABA AK working -> created fresh DashScope key %s", mask_key(new_key))
+            # validate the freshly minted key on the flagships immediately
+            fresh = self.db.get_key(new_key)
+            if fresh is not None:
+                await self.validate_key(fresh)
+            return "working"
+        self.db.finish_key(key, "auth_only", next_check=self._next_check("auth_only"), proof=proof)
+        return "auth_only"
 
 
 def _mini(out: Outcome) -> dict:
