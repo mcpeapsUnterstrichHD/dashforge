@@ -79,13 +79,16 @@ class Validator:
         max_tokens: int | None = None,
         drop_extra: bool = False,
     ) -> Outcome:
+        default_mt = 64 if alias.startswith(("kimi", "glm")) else 16
         body: dict = {
             "model": alias,
             "messages": [{"role": "user", "content": self.prompt}],
-            "max_tokens": max_tokens or self.max_tokens,
-            "temperature": self.temperature,
+            "max_tokens": max_tokens or default_mt,
             "stream": False,
         }
+        # Kimi K3 fixes temperature at 1.0 and rejects any other value.
+        if not alias.startswith("kimi"):
+            body["temperature"] = self.temperature
         if not drop_extra:
             body.update(spec.extra)
         headers = {
@@ -157,7 +160,7 @@ class Validator:
 
                 if out.category == "bad_request":
                     msg = (out.message or "").lower()
-                    if "enable_thinking" in msg or "thinking" in msg:
+                    if any(x in msg for x in ("enable_thinking", "thinking", "temperature", "reasoning_effort", "top_p", "parameter")):
                         retry = await self._call(key, region, spec, alias, route, drop_extra=True)
                         if retry.http_status is not None:
                             out = retry
@@ -165,7 +168,7 @@ class Validator:
 
                 if out.category == "empty_output":
                     retry = await self._call(
-                        key, region, spec, alias, route, max_tokens=256, drop_extra=True
+                        key, region, spec, alias, route, max_tokens=512, drop_extra=True
                     )
                     if retry.ok or retry.category not in ("empty_output",):
                         out = retry

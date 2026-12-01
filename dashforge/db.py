@@ -405,6 +405,29 @@ class Database:
                 (*kinds, now),
             ).fetchone()
 
+    def claim_query(self, kinds: Sequence[str] = ("code",), lease_s: int = 180) -> sqlite3.Row | None:
+        """Atomically lease one query so concurrent workers never double-process."""
+        now = iso()
+        lease = after(seconds=lease_s)
+        placeholders = ",".join("?" for _ in kinds)
+        with self.lock:
+            row = self.conn.execute(
+                f"""
+                UPDATE queries SET next_run=?
+                WHERE id = (
+                    SELECT id FROM queries
+                    WHERE kind IN ({placeholders}) AND done=0
+                      AND (next_run IS NULL OR next_run <= ?)
+                    ORDER BY priority DESC, id ASC
+                    LIMIT 1
+                )
+                RETURNING *
+                """,
+                (lease, *kinds, now),
+            ).fetchone()
+            self.conn.commit()
+            return row
+
     def update_query(
         self,
         query_id: int,
@@ -432,6 +455,8 @@ class Database:
         if cooldown_s:
             sets.append("next_run=?")
             vals.append(after(seconds=cooldown_s))
+        else:
+            sets.append("next_run=NULL")
         vals.append(query_id)
         with self.lock:
             self.conn.execute(f"UPDATE queries SET {', '.join(sets)} WHERE id=?", vals)

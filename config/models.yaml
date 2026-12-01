@@ -61,6 +61,13 @@ regions:
     key_kinds: [standard, zhipu]
     order: 65
 
+  - name: zhipu_coding
+    label: Zhipu GLM Coding Plan
+    region_id: cn
+    base_url: https://open.bigmodel.cn/api/coding/paas/v4
+    key_kinds: [zhipu, plan]
+    order: 66
+
   - name: intl
     label: Singapore (intl)
     region_id: ap-southeast-1
@@ -128,13 +135,15 @@ models:
 
   - id: kimi-k3.1-pro
     label: KIMI K3.1
-    aliases: [kimi-k3.1-pro, kimi-k3.1, kimi-k3]
+    aliases: [kimi-k3.1-pro, kimi-k3.1-pro-highspeed, kimi-k3.1, kimi-k3]
     extra:
-      enable_thinking: false
+      reasoning_effort: low
     primary: false
 
   - id: glm-5.3
     label: GLM 5.3
     aliases: [glm-5.3, ZHIPU/GLM-5.3]
-    extra: {}
+    extra:
+      thinking:
+        type: disabled
     primary: false

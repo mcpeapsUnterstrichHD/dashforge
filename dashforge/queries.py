@@ -256,59 +256,30 @@ LANG_PARTITIONS = [
 ]
 
 PATH_PARTITIONS = [
-    "config",
-    "src",
-    "app",
-    "scripts",
-    "notebooks",
-    "notebook",
-    "docs",
-    "examples",
-    "example",
-    "test",
-    "tests",
-    "backend",
-    "frontend",
-    "deploy",
-    "docker",
-    "settings",
-    "api",
-    "server",
-    "client",
-    "data",
-    "utils",
-    "demo",
-    "sample",
-    "tutorial",
-    "agents",
-    "llm",
-    "rag",
-    "workflow",
-    "services",
-    "env",
+    "config", "src", "app", "scripts", "notebooks", "notebook", "docs",
+    "examples", "example", "test", "tests", "backend", "frontend", "deploy",
+    "docker", "settings", "api", "server", "client", "data", "utils", "demo",
+    "sample", "tutorial", "agents", "llm", "rag", "workflow", "services",
+    "env", "prod", "production", "staging", "dev", "development", "secret",
+    "secrets", "credentials", "k8s", "kubernetes", "helm", "terraform",
+    "ansible", "ci", ".github", ".claude", ".cursor", ".qwen", ".codex",
+    "mcp", "gateway", "proxy", "chat", "bot", "ai", "model", "models",
 ]
 
 FILENAME_PARTITIONS = [
-    ".env",
-    ".env.example",
-    ".env.local",
-    ".env.production",
-    ".env.docker",
-    ".env.dev",
-    ".env.template",
-    ".env.sample",
-    "example.env",
-    "config.yaml",
-    "config.yml",
-    "config.json",
-    "settings.py",
-    "application.yml",
-    "application.yaml",
-    "docker-compose.yml",
-    "README.md",
-    "requirements.txt",
-    "pyproject.toml",
-    "package.json",
+    ".env", ".env.example", ".env.local", ".env.production", ".env.docker",
+    ".env.dev", ".env.template", ".env.sample", ".env.bak", ".env.old",
+    "example.env", "config.yaml", "config.yml", "config.json", "config.toml",
+    "config.ini", "config.py", "settings.py", "settings.json", "settings.yaml",
+    "application.yml", "application.yaml", "application.properties",
+    "appsettings.json", "docker-compose.yml", "Dockerfile", "README.md",
+    "requirements.txt", "pyproject.toml", "package.json", "main.py", "app.py",
+    "secrets.toml", "mcp.json", "auth.json", ".claude.json", "opencode.json",
+    "claude_desktop_config.json", "values.yaml", "terraform.tfvars",
+    "local.properties", "gradle.properties", "wp-config.php", "config.php",
+    "keys.txt", "api_keys.txt", "credentials.json", "serviceAccountKey.json",
+    ".npmrc", ".pypirc", ".netrc", ".git-credentials", "Rocket.toml",
+    "next.config.js", "nuxt.config.ts", "vite.config.ts", "config.js",
 ]
 
 # Commit search only scans commit messages, but people do paste keys in messages.
@@ -347,36 +318,72 @@ REPO_SEARCH_QUERIES = [
 
 
 def generate_dorks() -> list[str]:
-    """Combinatorial provider/var/file dorks for deep backfill."""
+    """Combinatorial provider/var/file dorks for deep backfill (broad coverage)."""
     providers = [
-        "DASHSCOPE", "QWEN", "BAILIAN", "ALIBABA", "MOONSHOT", "KIMI",
-        "ZHIPU", "BIGMODEL", "GLM", "QWENCLOUD",
+        "DASHSCOPE", "QWEN", "BAILIAN", "ALIBABA", "ALIYUN", "TONGYI",
+        "MOONSHOT", "KIMI", "ZHIPU", "BIGMODEL", "GLM", "QWENCLOUD",
     ]
-    suffixes = ["_API_KEY", "_KEY", "API_KEY", "api_key", "apiKey", "_TOKEN", "_SECRET"]
+    suffixes = ["_API_KEY", "_KEY", "API_KEY", "api_key", "apiKey", "_TOKEN", "_SECRET", "_ACCESS_KEY"]
     files = [
         ".env", ".env.local", ".env.production", ".env.development", ".env.docker",
-        "config.py", "settings.py", "config.yaml", "config.json", "application.yml",
-        "application.properties", "secrets.toml", "mcp.json", "auth.json",
-        ".claude.json", "Dockerfile", "docker-compose.yml", "local.properties",
-        "gradle.properties", "appsettings.json", "wp-config.php", ".env.bak",
-        "keys.txt", "api_keys.txt", "values.yaml", "terraform.tfvars",
+        ".env.dev", ".env.deploy", ".env.test", ".env.staging", ".env.bak", ".env.old",
+        "config.py", "settings.py", "constants.py", "conf.py", "config.yaml",
+        "config.yml", "config.json", "config.toml", "config.ini", "config.cfg",
+        "settings.yaml", "settings.yml", "settings.json", "settings.toml",
+        "application.yml", "application.yaml", "application.properties",
+        "application-dev.yml", "application-prod.yml", "bootstrap.yml",
+        "appsettings.json", "secrets.toml", "mcp.json", "auth.json",
+        ".claude.json", "claude_desktop_config.json", "opencode.json",
+        "Dockerfile", "docker-compose.yml", "docker-compose.yaml",
+        "local.properties", "gradle.properties", "Info.plist", "strings.xml",
+        "wp-config.php", "config.php", "database.php", "Rocket.toml",
+        "next.config.js", "nuxt.config.ts", "vite.config.ts", "config.js",
+        "keys.txt", "api_keys.txt", "secrets.txt", "credentials.json",
+        "serviceAccountKey.json", "values.yaml", "terraform.tfvars",
+        ".npmrc", ".pypirc", ".netrc", ".git-credentials",
     ]
+    domains = [
+        "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com",
+        "maas.qwencloudapi.com", "api.moonshot.ai", "api.moonshot.cn",
+        "open.bigmodel.cn", "api.z.ai", "bailian.console.aliyun.com",
+        "dashscope.console.aliyun.com", "compatible-mode",
+    ]
+    models = ["qwen4-max", "qwen3.8-max", "qwen3.7-max", "kimi-k3.1-pro", "kimi-k3", "glm-5.3"]
     out: list[str] = []
     seen: set[str] = set()
-    for p in providers:
-        for s in suffixes:
-            for q in (
-                f'"{p}{s}" "sk-" -filename:example -filename:readme',
-                f'"{p}{s}=sk-" -filename:example -filename:readme',
-            ):
-                if q not in seen:
-                    seen.add(q)
-                    out.append(q)
-    for f in files:
-        q = f'"sk-" filename:{f} -filename:example -filename:sample -filename:template'
+
+    def add(q: str):
         if q not in seen:
             seen.add(q)
             out.append(q)
+
+    for p in providers:
+        for s in suffixes:
+            v = f"{p}{s}"
+            add(f'"{v}" "sk-" -filename:example -filename:readme')
+            add(f'"{v}=sk-" -filename:example -filename:readme')
+            add(f'"{v}: sk-" -filename:example -filename:readme')
+            add(f'"{v} = sk-" -filename:example -filename:readme')
+    for f in files:
+        add(f'"sk-" filename:{f} -filename:example -filename:sample -filename:template')
+    for d in domains:
+        add(f'"sk-" "{d}" -filename:example -filename:readme')
+        add(f'"Bearer sk-" "{d}"')
+    for m in models:
+        add(f'"sk-" "{m}" -filename:example -filename:readme')
+        add(f'"{m}" "DASHSCOPE_API_KEY"')
+    # encoded / wrapped secrets
+    add('"c2st" "dashscope"')
+    add('"c2st" "qwen"')
+    add('"c2st" "moonshot"')
+    add('"Basic" "dashscope" "sk-"')
+    add('"!!binary" "dashscope"')
+    add('"base64" "DASHSCOPE_API_KEY"')
+    add('"atob" "sk-"')
+    add('"b64decode" "sk-"')
+    # Zhipu id.secret style
+    for v in ("ZHIPU_API_KEY", "BIGMODEL_API_KEY", "GLM_API_KEY", "ZAI_API_KEY"):
+        add(f'"{v}" -filename:example -filename:readme -path:docs')
     return out
 
 

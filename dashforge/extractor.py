@@ -6,14 +6,103 @@ but broad enough to catch keys in .env, YAML, JSON, notebooks, README and code.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 from dataclasses import dataclass
+from urllib.parse import unquote
 
 KEY_RE = re.compile(
     r"(?<![A-Za-z0-9_\-])sk-(sp-)?([A-Za-z0-9][A-Za-z0-9_\-]{14,120})(?![A-Za-z0-9_\-])"
 )
 VAR_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]{1,48})\s*[:=]\s*[\"']?\s*$")
 ZHIPU_RE = re.compile(r"(?<![A-Za-z0-9])([0-9a-f]{32}\.[A-Za-z0-9_\-]{16,})(?![A-Za-z0-9])")
+
+# --- decoding patterns (base64 / hex / Basic / concatenation / escapes) ------
+B64_RE = re.compile(r"(?<![A-Za-z0-9+/])([A-Za-z0-9+/]{20,}={0,2})(?![A-Za-z0-9+/=])")
+HEX_RE = re.compile(r"(?<![0-9a-fA-F])((?:[0-9a-fA-F]{2}){12,})(?![0-9a-fA-F])")
+BASIC_RE = re.compile(r"Basic\s+([A-Za-z0-9+/=]{16,})", re.I)
+CONCAT_RE = re.compile(r"[\"']sk-[\"']\s*\+\s*[\"']([A-Za-z0-9_\-]{16,})[\"']")
+JWT_RE = re.compile(r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{5,}")
+
+
+def _try_b64(s: str) -> str | None:
+    try:
+        pad = s + "=" * (-len(s) % 4)
+        raw = base64.b64decode(pad, validate=False)
+    except (binascii.Error, ValueError):
+        return None
+    if not raw or len(raw) > 400:
+        return None
+    try:
+        txt = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    printable = sum(1 for ch in txt if ch.isprintable() or ch in "\n\r\t")
+    if printable / max(1, len(txt)) < 0.9:
+        return None
+    return txt
+
+
+def _try_hex(s: str) -> str | None:
+    try:
+        raw = bytes.fromhex(s)
+    except ValueError:
+        return None
+    try:
+        txt = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return txt if txt.isprintable() else None
+
+
+def _keyish(s: str) -> bool:
+    return "sk-" in s or bool(ZHIPU_RE.search(s)) or bool(KEY_RE.search(s))
+
+
+def _decode_variants(text: str) -> list[str]:
+    """Produce decoded/normalised variants of text so encoded keys are found."""
+    if len(text) > 300_000:
+        return []
+    variants: list[str] = []
+    if "\\x" in text or "\\u" in text:
+        try:
+            variants.append(text.encode("utf-8", "ignore").decode("unicode_escape"))
+        except (UnicodeDecodeError, UnicodeEncodeError):
+            pass
+    if "%" in text:
+        u = unquote(text)
+        if u != text:
+            variants.append(u)
+    if "\\\n" in text:
+        variants.append(text.replace("\\\n", ""))
+
+    changed = False
+    out_lines: list[str] = []
+    for line in text.splitlines():
+        new = line
+        for m in B64_RE.finditer(line):
+            dec = _try_b64(m.group(1))
+            if dec and _keyish(dec):
+                new = new.replace(m.group(1), dec.strip())
+                changed = True
+        for m in HEX_RE.finditer(line):
+            dec = _try_hex(m.group(1))
+            if dec and _keyish(dec):
+                new = new.replace(m.group(1), dec)
+                changed = True
+        for m in BASIC_RE.finditer(line):
+            dec = _try_b64(m.group(1))
+            if dec:
+                new = new.replace(m.group(0), dec.split(":", 1)[0])
+                changed = True
+        for m in CONCAT_RE.finditer(line):
+            new = new.replace(m.group(0), "sk-" + m.group(1))
+            changed = True
+        out_lines.append(new)
+    if changed:
+        variants.append("\n".join(out_lines))
+    return variants
 
 DASHSCOPE_HINTS = ("dashscope", "aliyun", "bailian", "tongyi", "qwen", "百炼", "通义")
 OTHER_PROVIDERS = (
@@ -122,7 +211,7 @@ def _line_context(text: str, start: int, end: int, radius: int = 2) -> tuple[str
     return line, window, var or ""
 
 
-def extract_from_text(text: str, path: str = "") -> list[Extracted]:
+def extract_from_text(text: str, path: str = "", _allow_decode: bool = True) -> list[Extracted]:
     if not text:
         return []
     low_file = text.lower()
@@ -204,8 +293,10 @@ def extract_from_text(text: str, path: str = "") -> list[Extracted]:
         threshold = 0.5
         if kind == "plan":
             threshold = 0.45
-        if shape in ("hex-long", "alnum"):
+        if shape == "hex-long":
             threshold = 0.75
+        if shape == "alnum":
+            threshold = 0.6
         # Exact DashScope-shaped secrets are worth validating even with weak
         # context: many real keys sit in generic API_KEY= slots.  The validator
         # is the final arbiter (401 on every provider => dead).  Never override
@@ -256,6 +347,14 @@ def extract_from_text(text: str, path: str = "") -> list[Extracted]:
                 score=0.9,
             )
         )
+
+    # Decoded / normalised variants (base64, hex, Basic, concatenation, escapes).
+    if _allow_decode:
+        for variant in _decode_variants(text):
+            for ex in extract_from_text(variant, path, _allow_decode=False):
+                if ex.key not in seen:
+                    seen.add(ex.key)
+                    out.append(ex)
     return out
 
 

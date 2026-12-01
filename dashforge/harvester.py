@@ -373,9 +373,9 @@ class Harvester:
             log.info("seeded %s new backfill queries", added)
 
     async def backfill_once(self) -> int:
-        row = self.db.next_query(["code"])
+        row = self.db.claim_query(["code"])
         if row is None:
-            return 0
+            return -1
         q = row["q"]
         page = int(row["page"] or 1)
         try:
@@ -405,29 +405,38 @@ class Harvester:
 
     async def run_backfill(self) -> None:
         await self.ensure_seeded()
-        while not self._stop.is_set():
-            try:
-                n = await self.backfill_once()
-            except Exception as exc:
-                log.exception("backfill loop error: %s", exc)
-                await self._sleep(10)
-                continue
-            if n == 0:
-                await self._sleep(2)
+        workers = int(self.settings.harvest_cfg.get("backfill_workers", 10))
+
+        async def worker(i: int):
+            while not self._stop.is_set():
+                try:
+                    n = await self.backfill_once()
+                except Exception as exc:
+                    log.exception("backfill worker error: %s", exc)
+                    await self._sleep(5)
+                    continue
+                if n < 0:
+                    await self._sleep(2)
+
+        await asyncio.gather(*[worker(i) for i in range(max(1, workers))])
 
     # ------------------------------------------------------------- freshness
     async def poll_fresh_once(self) -> int:
-        found = 0
-        for q in POLL_CODE_QUERIES:
-            if self._stop.is_set():
-                break
-            try:
-                data = await self.pool.search_code(q, page=1, sort="indexed", order="desc")
-            except GitHubError as exc:
-                log.warning("fresh search failed %s: %s", q, exc)
-                continue
-            found += await self._process_items(data.get("items", [])[:60], q)
-        return found
+        sem = asyncio.Semaphore(8)
+
+        async def one(q: str) -> int:
+            async with sem:
+                if self._stop.is_set():
+                    return 0
+                try:
+                    data = await self.pool.search_code(q, page=1, sort="indexed", order="desc")
+                except GitHubError as exc:
+                    log.warning("fresh search failed %s: %s", q, exc)
+                    return 0
+                return await self._process_items(data.get("items", [])[:60], q)
+
+        results = await asyncio.gather(*[one(q) for q in POLL_CODE_QUERIES])
+        return sum(results)
 
     async def run_fresh(self) -> None:
         while not self._stop.is_set():
