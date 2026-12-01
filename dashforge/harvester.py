@@ -375,14 +375,163 @@ class Harvester:
             )
 
         await asyncio.gather(*[one(e) for e in entries])
-        if self.settings.harvest_cfg.get("history_mining", True) and (row["priority"] or 0) >= 50:
+        prio = row["priority"] or 0
+        if self.settings.harvest_cfg.get("history_mining", True) and prio >= 50:
             found += await self._mine_history(full, token)
+        if prio >= 80:
+            if self.settings.harvest_cfg.get("release_assets_enabled", True):
+                found += await self._mine_release_assets(full, token)
+            if self.settings.harvest_cfg.get("actions_mining", True):
+                found += await self._mine_actions(full, token)
+            if self.settings.harvest_cfg.get("branch_mining", True):
+                found += await self._mine_extra_branches(full, branch, token)
+            if self.settings.harvest_cfg.get("pages_mining", True):
+                found += await self._mine_pages(full, token)
         self.db.finish_repo(full, fetched, found, "done", branch)
         if self.stats:
             self.stats.inc("repos_scanned")
         if found:
             log.info("repo mined %s: files=%s new_keys=%s", full, fetched, found)
         return found
+
+    def _scan_text(self, text: str, repo: str, path: str, url: str, source: str) -> int:
+        n = 0
+        for ex in extract_from_text(text, path)[: self.max_candidates]:
+            n += self._store(ex, repo, path, url, source)
+        n += self._store_pairs(text, repo, path, url, source)
+        return n
+
+    def _scan_zip(self, data: bytes, repo: str, name: str, url: str, source: str) -> int:
+        import io
+        import zipfile
+
+        n = 0
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                for info in z.infolist()[:400]:
+                    if info.is_dir() or info.file_size > self.max_file_bytes:
+                        continue
+                    low = info.filename.lower()
+                    if not low.endswith((".env", ".json", ".yaml", ".yml", ".py", ".txt", ".log", ".md", ".toml", ".ini", ".cfg", ".properties", ".har", ".xml")):
+                        continue
+                    try:
+                        text = z.read(info).decode("utf-8", "ignore")
+                    except Exception:
+                        continue
+                    n += self._scan_text(text, repo, info.filename, url, source)
+        except Exception:
+            return 0
+        return n
+
+    def _scan_tar_gz(self, data: bytes, repo: str, name: str, url: str, source: str) -> int:
+        import io
+        import tarfile
+
+        n = 0
+        try:
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
+                for i, member in enumerate(t):
+                    if i > 400:
+                        break
+                    if not member.isfile() or member.size > self.max_file_bytes:
+                        continue
+                    low = member.name.lower()
+                    if not low.endswith((".env", ".json", ".yaml", ".yml", ".py", ".txt", ".log", ".md", ".toml", ".ini", ".cfg", ".properties")):
+                        continue
+                    fh = t.extractfile(member)
+                    if not fh:
+                        continue
+                    text = fh.read().decode("utf-8", "ignore")
+                    n += self._scan_text(text, repo, member.name, url, source)
+        except Exception:
+            return 0
+        return n
+
+    async def _mine_release_assets(self, full: str, token: str | None) -> int:
+        n = 0
+        releases = await self.pool.get_json(f"/repos/{full}/releases?per_page=5")
+        if not isinstance(releases, list):
+            return 0
+        for rel in releases[:5]:
+            for asset in rel.get("assets", []) or []:
+                name = asset.get("name") or ""
+                size = int(asset.get("size") or 0)
+                if size > 12_000_000:
+                    continue
+                low = name.lower()
+                if not low.endswith((".zip", ".tar.gz", ".tgz", ".json", ".env", ".txt", ".yaml", ".yml", ".log", ".har", ".db", ".sqlite", ".md")):
+                    continue
+                url = asset.get("browser_download_url")
+                if not url:
+                    continue
+                data = await self.pool.fetch_bytes(url, token=token, max_bytes=12_000_000)
+                if not data:
+                    continue
+                if low.endswith((".zip",)):
+                    n += self._scan_zip(data, full, name, url, "release-asset")
+                elif low.endswith((".tar.gz", ".tgz")):
+                    n += self._scan_tar_gz(data, full, name, url, "release-asset")
+                else:
+                    n += self._scan_text(data.decode("utf-8", "ignore"), full, name, url, "release-asset")
+        return n
+
+    async def _mine_actions(self, full: str, token: str | None) -> int:
+        """Scan public CI artifacts and run logs (zips) for printed env/keys."""
+        n = 0
+        artifacts = await self.pool.get_json(f"/repos/{full}/actions/artifacts?per_page=10")
+        for art in ((artifacts or {}).get("artifacts") or [])[:10]:
+            url = art.get("archive_download_url")
+            if not url:
+                continue
+            data = await self.pool.fetch_bytes(url, token=token, max_bytes=12_000_000)
+            if data:
+                n += self._scan_zip(data, full, art.get("name") or "artifact", url, "actions-artifact")
+        runs = await self.pool.get_json(f"/repos/{full}/actions/runs?per_page=5")
+        for run in ((runs or {}).get("workflow_runs") or [])[:5]:
+            rid = run.get("id")
+            if not rid:
+                continue
+            data = await self.pool.fetch_bytes(f"https://api.github.com/repos/{full}/actions/runs/{rid}/logs", token=token, max_bytes=20_000_000)
+            if data:
+                n += self._scan_zip(data, full, f"run-{rid}-logs", run.get("html_url", ""), "actions-logs")
+        return n
+
+    async def _mine_extra_branches(self, full: str, default_branch: str, token: str | None) -> int:
+        n = 0
+        branches = await self.pool.get_json(f"/repos/{full}/branches?per_page=100")
+        if not isinstance(branches, list):
+            return 0
+        extra = [
+            b.get("name")
+            for b in branches
+            if b.get("name") and b.get("name") != default_branch
+            and re.search(r"dev|develop|test|stage|staging|prod|production|beta|alpha|feature|hotfix|release|demo", b.get("name"), re.I)
+        ][:3]
+        for br in extra:
+            tree = await self.pool.get_tree(full, br) if not token else await self.pool.get_tree_auth(full, br, token)
+            entries = candidate_paths(tree or {}, limit=15)
+            for rank, path, sha, size in entries:
+                if size and size > self.max_file_bytes:
+                    continue
+                if sha and not self.db.mark_blob(sha, full, path):
+                    continue
+                raw_url = f"https://raw.githubusercontent.com/{full}/{quote(br, safe='')}/{quote(path, safe='/')}"
+                raw = await self.pool.fetch_raw(raw_url, self.max_file_bytes, token=token)
+                if raw:
+                    n += self._scan_text(raw, full, path, raw_url, "branch-mining")
+        return n
+
+    async def _mine_pages(self, full: str, token: str | None) -> int:
+        """GitHub Pages deployed frontends often ship config.json / env.js with keys."""
+        owner, _, repo = full.partition("/")
+        base = f"https://{owner}.github.io/{repo}"
+        n = 0
+        for path in ("config.json", "config.js", "env.js", "settings.json", "runtime.json", "index.html"):
+            url = f"{base}/{path}"
+            raw = await self.pool.fetch_raw(url, self.max_file_bytes, token=token)
+            if raw:
+                n += self._scan_text(raw, full, path, url, "github-pages")
+        return n
 
     async def _mine_history(self, full: str, token: str | None) -> int:
         """Keys committed and later deleted still exist in git history."""

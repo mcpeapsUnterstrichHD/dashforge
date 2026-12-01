@@ -458,6 +458,15 @@ def generate_dorks() -> list[str]:
     add('"sk-" extension:ipynb "dashscope"')
     add('"sk-" extension:tfstate')
     add('"sk-" extension:log "dashscope"')
+    # Students / courses / bootcamps / archived repos / devcontainers
+    for kw in ("assignment", "homework", "lab", "course", "student", "final-project", "capstone", "bootcamp", "cs50", "internship"):
+        add(f'"DASHSCOPE_API_KEY" "{kw}"')
+        add(f'"sk-" "{kw}" "dashscope"')
+    add('"DASHSCOPE_API_KEY" archived:true')
+    add('"sk-" archived:true "dashscope"')
+    add('"DASHSCOPE_API_KEY" filename:devcontainer.json')
+    add('"sk-" path:.devcontainer')
+    add('"sk-" path:.github/workflows')
     # Chat histories / agent transcripts / logs / terminal dumps
     for f in (
         ".aider.chat.history.md", "chat_history.json", "conversation.json",

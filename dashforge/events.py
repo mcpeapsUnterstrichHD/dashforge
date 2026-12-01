@@ -219,6 +219,19 @@ class EventHarvester:
                 return await self._body(event, "discussion")
             if etype == "ReleaseEvent":
                 return await self._body(event, "release")
+            if etype == "GollumEvent":
+                found = 0
+                for page in (event.get("payload") or {}).get("pages") or []:
+                    name = page.get("page_name") or page.get("title")
+                    if not name:
+                        continue
+                    url = f"https://github.com/{repo}/wiki/{name}"
+                    raw = await self.pool.fetch_raw(url)
+                    if raw:
+                        for ex in extract_from_text(raw, "wiki"):
+                            found += self._store(ex, repo, "wiki", url, "event:wiki")
+                        found += self.harvester._store_pairs(raw, repo, "wiki", url, "event:wiki")
+                return found
         except Exception as exc:
             log.debug("event %s failed: %s", etype, exc)
         return 0

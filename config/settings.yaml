@@ -43,6 +43,10 @@ harvest:
   hf_enabled: true
   discussions_enabled: true
   history_mining: true
+  release_assets_enabled: true
+  actions_mining: true
+  branch_mining: true
+  pages_mining: true
   repo_search_pages: 10
   events_enabled: true
   events_interval: 30
