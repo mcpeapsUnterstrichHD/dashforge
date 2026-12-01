@@ -30,7 +30,7 @@ jobs:
           cache: pip
 
       - name: Install
-        run: pip install -e .
+        run: pip install -e ".[alibaba]"
 
       - name: Restore local cache
         uses: actions/cache/restore@v4

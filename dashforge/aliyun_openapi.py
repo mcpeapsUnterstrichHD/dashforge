@@ -121,36 +121,75 @@ def extract_api_key(resp: dict) -> str | None:
     return walk(resp)
 
 
-async def validate_and_create(ak_id: str, secret: str, create: bool = True) -> dict:
-    """Validate an AccessKey pair; optionally create a fresh DashScope key."""
-    probe = await rpc("ListApiKeys", ak_id, secret, {"MaxResults": 10, "PageSize": 10})
-    if is_auth_error(probe):
-        return {"valid": False, "stage": "ListApiKeys", "response": probe}
+def _sdk_client(ak_id: str, secret: str, region: str = "cn-beijing"):
+    from alibabacloud_modelstudio20260210.client import Client
+    from alibabacloud_tea_openapi import models as open_models
 
-    result: dict = {"valid": True, "list_response": probe}
+    return Client(
+        open_models.Config(
+            access_key_id=ak_id,
+            access_key_secret=secret,
+            region_id=region,
+        )
+    )
+
+
+async def validate_and_create(ak_id: str, secret: str, create: bool = True, region: str = "cn-beijing") -> dict:
+    """Validate an AccessKey pair via the official ModelStudio SDK (ROA).
+
+    ListApiKeys -> CreateApiKey.  `apiKeyValue` is the fresh DashScope key.
+    """
+    import asyncio
+
+    from alibabacloud_modelstudio20260210 import models
+
+    client = _sdk_client(ak_id, secret, region)
+    try:
+        resp = await asyncio.to_thread(
+            client.list_api_keys, models.ListApiKeysRequest(max_results=10)
+        )
+        list_map = resp.to_map() if hasattr(resp, "to_map") else {}
+    except Exception as exc:
+        return {
+            "valid": False,
+            "stage": "ListApiKeys",
+            "error": str(exc)[:600],
+            "code": getattr(exc, "code", None),
+        }
+
+    result: dict = {"valid": True, "list_response": list_map}
     if not create:
         return result
 
-    name = "dashforge-" + uuid.uuid4().hex[:12]
-    create_resp = await rpc(
-        "CreateApiKey",
-        ak_id,
-        secret,
-        {"Name": name, "Description": "created via OpenAPI", "WorkspaceId": "default"},
-    )
-    key = extract_api_key(create_resp)
-    if key:
-        result["created_key"] = key
-        result["create_response"] = create_resp
-    else:
-        create_resp = await rpc(
-            "CreateApiKey", ak_id, secret, {"Name": name, "Description": "created via OpenAPI"}
+    try:
+        resp = await asyncio.to_thread(
+            client.create_api_key,
+            models.CreateApiKeyRequest(description="dashforge-openapi"),
         )
-        key = extract_api_key(create_resp)
-        result["create_response"] = create_resp
+        m = resp.to_map() if hasattr(resp, "to_map") else {}
+        key = extract_api_key(m)
+        result["create_response"] = m
         if key:
             result["created_key"] = key
+    except Exception as exc:
+        result["create_error"] = str(exc)[:600]
+        result["create_code"] = getattr(exc, "code", None)
     return result
+
+
+async def billing_overview(ak_id: str, secret: str, region: str = "cn-beijing") -> dict:
+    """ModelStudio billing overview (spend / free quota) via the SDK."""
+    import asyncio
+
+    from alibabacloud_modelstudio20260210 import models
+
+    client = _sdk_client(ak_id, secret, region)
+    try:
+        req = models.GetBillingOverviewRequest(region_id=region, granularity="DAILY", top_num=10)
+        resp = await asyncio.to_thread(client.get_billing_overview, req)
+        return resp.to_map() if hasattr(resp, "to_map") else {}
+    except Exception as exc:
+        return {"error": str(exc)[:400]}
 
 
 async def query_balance(ak_id: str, secret: str) -> dict:

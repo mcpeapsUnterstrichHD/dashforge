@@ -382,19 +382,21 @@ class Validator:
         except ValueError:
             self.db.finish_key(key, "dead", next_check=self._next_check("dead"))
             return "dead"
-        from .aliyun_openapi import query_balance, validate_and_create
+        from .aliyun_openapi import billing_overview, query_balance, validate_and_create
 
         res = await validate_and_create(ak_id, secret, create=True)
         if not res.get("valid"):
             self.db.finish_key(key, "dead", error_code="invalid_access_key", next_check=self._next_check("dead"))
             return "dead"
         balance = await query_balance(ak_id, secret)
+        overview = await billing_overview(ak_id, secret)
         new_key = res.get("created_key")
         proof = {
             "key": key,
             "type": "aliyun_ak",
             "list_api_keys": res.get("list_response"),
             "balance": balance,
+            "billing_overview": overview,
             "create_response": res.get("create_response"),
             "created_key": new_key,
             "checked_at": iso_ms(),
