@@ -946,6 +946,9 @@ class Harvester:
         'site:notion.site "sk-" "dashscope"',
         'site:51cto.com "sk-" "dashscope"',
         'site:oschina.net "sk-" "dashscope"',
+        'site:gist.github.com "DASHSCOPE_API_KEY"',
+        'site:gist.github.com "sk-" "dashscope"',
+        'site:gist.github.com "MOONSHOT_API_KEY"',
     ]
 
     async def poll_web_once(self) -> int:
@@ -1095,6 +1098,40 @@ class Harvester:
                 log.debug("discussions poll error: %s", exc)
             await self._sleep(900)
 
+    # ------------------------------------------------------- AI org repos
+    ORGS = [
+        "QwenLM", "moonshotai", "zai-org", "modelscope", "dashscope", "alibaba",
+        "langgenius", "lobehub", "songquanpeng", "Calcium-Ion", "BerriAI",
+        "openclaw", "opencode-ai", "sst", "langchain-ai", "run-llama",
+        "microsoft", "google", "google-gemini", "anthropics", "openai",
+        "deepseek-ai", "siliconflow", "novita-ai", "deepinfra", "togethercomputer",
+        "portkey-ai", "Helicone", "langfuse", "cherryhq", "chatbox",
+        "modelcontextprotocol", "continuedev", "claude-code", "qwen-code",
+    ]
+
+    async def poll_orgs_once(self) -> int:
+        n = 0
+        for org in self.ORGS:
+            if self._stop.is_set():
+                break
+            repos = await self.pool.get_json(f"/orgs/{org}/repos?per_page=100&type=public&sort=updated")
+            if not isinstance(repos, list):
+                continue
+            for r in repos:
+                full = r.get("full_name")
+                if full and self.db.add_repo(full, f"org:{org}", 90):
+                    n += 1
+        return n
+
+    async def run_orgs(self) -> None:
+        while not self._stop.is_set():
+            try:
+                n = await self.poll_orgs_once()
+                log.info("org repos: new=%s", n)
+            except Exception as exc:
+                log.debug("org poll error: %s", exc)
+            await self._sleep(3600)
+
     # ------------------------------------------------------------------ all
     async def run(self, *, backfill: bool = True, fresh: bool = True, commits: bool = True, issues: bool = True, repos: bool = True, gists: bool = True):
         tasks = []
@@ -1124,6 +1161,8 @@ class Harvester:
             tasks.append(asyncio.create_task(self.run_hf(), name="huggingface"))
         if self.settings.harvest_cfg.get("discussions_enabled", True):
             tasks.append(asyncio.create_task(self.run_discussions(), name="discussions"))
+        if self.settings.harvest_cfg.get("orgs_enabled", True):
+            tasks.append(asyncio.create_task(self.run_orgs(), name="orgs"))
         if self.settings.harvest_cfg.get("events_enabled", True):
             self._event_harvester = EventHarvester(self.settings, self.db, self.pool, self, self.stats)
             tasks.append(asyncio.create_task(self._event_harvester.run(), name="events"))

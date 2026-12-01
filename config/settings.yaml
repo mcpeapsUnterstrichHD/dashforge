@@ -42,6 +42,7 @@ harvest:
   web_enabled: true
   hf_enabled: true
   discussions_enabled: true
+  orgs_enabled: true
   history_mining: true
   release_assets_enabled: true
   actions_mining: true
