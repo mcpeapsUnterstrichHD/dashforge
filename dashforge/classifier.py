@@ -207,8 +207,11 @@ def classify(
         or "modelnotfound" in blob
         or "model not found" in blob
         or "invalid model" in blob
+        or "unknown model" in blob
+        or "模型不存在" in blob
         or "resource_not_found_error" in blob
         or "model_not_found" in blob
+        or code in ("1211",)
         or (status == 404 and "model" in blob)
     ):
         out.category = "model_missing"
