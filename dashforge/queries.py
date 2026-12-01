@@ -458,6 +458,33 @@ def generate_dorks() -> list[str]:
     add('"sk-" extension:ipynb "dashscope"')
     add('"sk-" extension:tfstate')
     add('"sk-" extension:log "dashscope"')
+    # Chat histories / agent transcripts / logs / terminal dumps
+    for f in (
+        ".aider.chat.history.md", "chat_history.json", "conversation.json",
+        "history.json", "messages.json", "sessions.json", "transcript.md",
+        "conversation.md", "chat.md", "chat.log", "debug.log", "error.log",
+        "trace.log", "app.log", "server.log", "output.log", "access.log",
+        "npm-debug.log", "yarn-error.log", "terminal.log", "session.log",
+        "commands.txt", "history.txt", "console.log", "build.log",
+    ):
+        add(f'"sk-" filename:{f}')
+        add(f'"DASHSCOPE_API_KEY" filename:{f}')
+    for ext in ("log", "har", "cast", "txt", "md"):
+        add(f'"sk-" extension:{ext} "dashscope"')
+        add(f'"sk-" extension:{ext} "qwen"')
+        add(f'"sk-" extension:{ext} "moonshot"')
+    for p in (".aider", ".continue", ".cline", ".openclaw", ".cursor", ".windsurf", ".qwen", ".codex", ".claude"):
+        add(f'"sk-" path:{p}')
+        add(f'"DASHSCOPE_API_KEY" path:{p}')
+    add('"sk-" "chatgpt.com/share"')
+    add('"sk-" "claude.ai/share"')
+    add('"sk-" "pastebin.com" "dashscope"')
+    add('"sk-" "paste.ee"')
+    add('"sk-" "dpaste"')
+    add('"sk-" "rentry.co"')
+    add('"sk-" "stackoverflow.com" "dashscope"')
+    add('"sk-" "reddit.com" "dashscope"')
+    add('"sk-" "notion.site" "dashscope"')
     # Shai-Hulud / infostealer exfil dumps (valid secrets at rest)
     add('"Sha1-Hulud: The Second Coming"')
     add('"shai-hulud" "sk-"')

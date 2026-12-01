@@ -130,6 +130,17 @@ def _path_rank(low: str, name: str) -> int:
         return 30
     if any(n in name for n in CONFIG_NAMES) and name.endswith(CONFIG_EXTS):
         return 32
+    if name in (
+        ".aider.chat.history.md", "chat_history.json", "conversation.json",
+        "history.json", "messages.json", "sessions.json", "transcript.md",
+        "conversation.md", "chat.md", "commands.txt", "history.txt",
+        "terminal.log", "session.log", "console.log", "build.log",
+    ):
+        return 36
+    if name.endswith((".har", ".cast")):
+        return 37
+    if name.endswith(".gz"):
+        return 42
     if name.endswith(".log") or name in ("nohup.out", ".bash_history", ".zsh_history", "npm-debug.log", "yarn-error.log"):
         return 40
     if name == "readme.md":
@@ -328,6 +339,20 @@ class Harvester:
                 if data:
                     fetched += 1
                     found += self._mine_sqlite(data, full, path, raw_url)
+                return
+            if path.lower().endswith(".gz"):
+                data = await self.pool.fetch_bytes(raw_url, token=token)
+                if data:
+                    import gzip as _gzip
+
+                    try:
+                        raw = _gzip.decompress(data).decode("utf-8", "ignore")
+                    except Exception:
+                        return
+                    fetched += 1
+                    for ex in extract_from_text(raw, path)[: self.max_candidates]:
+                        found += self._store(ex, full, path, raw_url, "repo-mining-gz")
+                    found += self._store_pairs(raw, full, path, raw_url, "repo-mining-gz")
                 return
             async with sem:
                 raw = await self.pool.fetch_raw(raw_url, self.max_file_bytes, token=token)
@@ -721,6 +746,22 @@ class Harvester:
         '"sk-" "百炼" "api"',
         '"sk-" "dashscope.aliyuncs.com" -site:github.com',
         '"BIGMODEL_API_KEY" "glm"',
+        # public AI-chat shares / pastes / Q&A where people paste configs
+        'site:chatgpt.com/share "sk-" "dashscope"',
+        'site:chatgpt.com/share "DASHSCOPE_API_KEY"',
+        'site:claude.ai/share "sk-" "dashscope"',
+        'site:claude.ai/share "MOONSHOT_API_KEY"',
+        'site:pastebin.com "sk-" "dashscope"',
+        'site:paste.ee "sk-" "dashscope"',
+        'site:dpaste.org "sk-"',
+        'site:rentry.co "sk-" "dashscope"',
+        'site:stackoverflow.com "DASHSCOPE_API_KEY"',
+        'site:ask.csdn.net "DASHSCOPE_API_KEY"',
+        'site:zhuanlan.zhihu.com "sk-" "dashscope"',
+        'site:reddit.com "sk-" "dashscope"',
+        'site:notion.site "sk-" "dashscope"',
+        'site:51cto.com "sk-" "dashscope"',
+        'site:oschina.net "sk-" "dashscope"',
     ]
 
     async def poll_web_once(self) -> int:
