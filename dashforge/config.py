@@ -24,6 +24,8 @@ class Region:
     base_url: str
     key_kinds: tuple[str, ...]
     order: int = 50
+    model_ids: tuple[str, ...] = ()
+    auth_header: str = "Authorization"
 
     @property
     def chat_url(self) -> str:

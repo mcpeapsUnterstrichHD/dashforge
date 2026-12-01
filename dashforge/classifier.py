@@ -150,7 +150,20 @@ def classify(
 
     blob = f"{code or ''} {message or ''}".lower()
 
-    if "arrearage" in blob or "overdue" in blob or "good standing" in blob or "余额不足" in blob or "insufficient balance" in blob:
+    if (
+        "arrearage" in blob
+        or "overdue" in blob
+        or "good standing" in blob
+        or "余额不足" in blob
+        or "insufficient balance" in blob
+        or "insufficient credit" in blob
+        or "insufficient credits" in blob
+        or "account in arrears" in blob
+        or "payment required" in blob
+        or "top up" in blob
+        or "please recharge" in blob
+        or status == 402
+    ):
         out.category = "arrearage"
         return out
 
@@ -172,6 +185,10 @@ def classify(
         or "activate products" in blob
         or "not eligible" in blob
         or "no permission" in blob
+        or "model_access_denied" in blob
+        or "model access denied" in blob
+        or "real-name" in blob
+        or "identity verification" in blob
     ):
         out.category = "no_model_access"
         return out
@@ -211,7 +228,8 @@ def classify(
         or "模型不存在" in blob
         or "resource_not_found_error" in blob
         or "model_not_found" in blob
-        or code in ("1211",)
+        or "model does not exist" in blob
+        or code in ("1211", "20012")
         or (status == 404 and "model" in blob)
     ):
         out.category = "model_missing"

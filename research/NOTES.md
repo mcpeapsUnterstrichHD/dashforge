@@ -295,7 +295,44 @@ Source: https://docs.github.com/en/code-security/secret-scanning/introduction/su
   dead just because it is public — GitGuardian measured 64% of 2022 secrets still
   valid in 2026.
 
-## 12. Source URLs
+## 12. Non-partner aggregators (no GitHub auto-revoke) — top 3 polished
+
+Cross-checked against GitHub's partner pattern list: xAI, Cohere, Groq, Mistral,
+Perplexity, Replicate, Hugging Face ARE partners (validity checks / push protection),
+so their leaked keys get revoked more aggressively.  **SiliconFlow, Novita,
+DeepInfra are NOT partners** — their keys survive longer in public repos.
+
+All three are OpenAI-compatible, `sk-` + 32 hex keys, and host the current
+flagships (Qwen4-Max / Kimi-K3.1-Pro / GLM-5.3 + DeepSeek / Llama).
+
+### SiliconFlow (`https://api.siliconflow.cn/v1`)
+- Key: `sk-` + 32 hex, created at cloud.siliconflow.cn/account/ak.
+- Model IDs: `Qwen/Qwen4-Max`, `moonshotai/Kimi-K3.1-Pro`, `zai-org/GLM-5.3`.
+- Errors: 400 params; 401 bad key; **402 account in arrears (top up)**;
+  403 insufficient permissions / real-name required; 429 RPM/RPD/TPM/TPD/IPM/IPD;
+  503/504 overload; code 20012 model does not exist.
+- Some models require real-name verification; free quota exists on others.
+
+### Novita (`https://api.novita.ai/v3/openai`)
+- Key: `sk-` + 32 hex (Key Management).
+- Model IDs: `qwen/qwen4-max`, `moonshotai/kimi-k3.1-pro`, `zai-org/glm-5.3`.
+- Errors: 401 missing/incorrect key; 403 `model_access_denied` (key's model
+  access restricted) or identity verification required; 429 TPM/RPM; 503/504; 500.
+- Credit-based billing; free credits for new accounts.
+
+### DeepInfra (`https://api.deepinfra.com/v1/openai`)
+- Key: `sk-` + 32 hex (Dashboard → Keys).
+- Model IDs: `Qwen/Qwen4-Max`, `moonshotai/Kimi-K3.1-Pro`, `zai-org/GLM-5.3`.
+- Errors: `invalid_api_key` 401; quota/credit errors; usage includes
+  `estimated_cost`.
+- Pay-per-token; new-account credits.
+
+DashForge classifier additions: HTTP 402 / "insufficient credit" / "top up" /
+"please recharge" → `arrearage`; `model_access_denied` / real-name / identity
+verification → `no_access`; code 20012 → `model_missing`.  Dorks added for all
+three providers and their domains.
+
+## 13. Source URLs
 - https://www.alibabacloud.com/help/en/model-studio/models
 - https://www.alibabacloud.com/help/en/model-studio/text-generation-model
 - https://www.alibabacloud.com/help/en/model-studio/regions

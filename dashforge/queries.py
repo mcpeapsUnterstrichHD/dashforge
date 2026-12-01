@@ -449,6 +449,15 @@ def generate_dorks() -> list[str]:
     add('"sk-" "dashscope" "workspace"')
     add('"sk-" "百炼" -filename:example -filename:readme')
     add('"sk-" "通义" -filename:example -filename:readme')
+    # Non-partner aggregators with current flagships (no GitHub auto-revoke)
+    for v in ("SILICONFLOW_API_KEY", "SF_API_KEY", "NOVITA_API_KEY", "DEEPINFRA_API_KEY", "NOVITA_KEY", "DEEPINFRA_KEY"):
+        add(f'"{v}" "sk-" -filename:example -filename:readme')
+        add(f'"{v}=sk-" -filename:example -filename:readme')
+    for d in ("api.siliconflow.cn", "siliconflow.cn", "novita.ai", "api.novita.ai", "deepinfra.com", "api.deepinfra.com"):
+        add(f'"sk-" "{d}" -filename:example -filename:readme')
+    add('"sk-" "SiliconFlow"')
+    add('"sk-" "Novita"')
+    add('"sk-" "DeepInfra"')
     # logs / dumps / exports that accidentally contain keys
     for f in ("debug.log", "error.log", "app.log", "nohup.out", "output.log",
               "dump.sql", "backup.sql", "data.sql", "channels.json", "tokens.json",
