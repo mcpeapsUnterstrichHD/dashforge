@@ -384,6 +384,22 @@ def generate_dorks() -> list[str]:
     # Zhipu id.secret style
     for v in ("ZHIPU_API_KEY", "BIGMODEL_API_KEY", "GLM_API_KEY", "ZAI_API_KEY"):
         add(f'"{v}" -filename:example -filename:readme -path:docs')
+    # leaked gateway / proxy configs (base_url + key pairs)
+    add('"base_url" "sk-" "dashscope"')
+    add('"BASE_URL" "sk-" "dashscope"')
+    add('"api_base" "sk-" "dashscope"')
+    add('"OPENAI_BASE_URL" "sk-" "dashscope"')
+    add('"OPENAI_BASE_URL" "sk-" "qwen"')
+    add('"one-api" "sk-"')
+    add('"new-api" "sk-"')
+    add('"litellm" "sk-" "qwen"')
+    add('"channel" "sk-" "qwen"')
+    add('"tokens" "sk-" "dashscope"')
+    add('"sk-" "compatible-mode/v1" -filename:example -filename:readme')
+    add('"sk-" "maas.qwencloudapi.com"')
+    add('"sk-or-v1-" "qwen"')
+    add('"sk-or-v1-" "kimi"')
+    add('"sk-or-v1-" "glm"')
     return out
 
 

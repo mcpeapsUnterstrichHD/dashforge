@@ -116,6 +116,9 @@ class EventHarvester:
                     found += self._store(
                         ex, repo, f.get("filename", ""), event.get("repo", {}).get("url", ""), "event:push"
                     )
+                found += self.harvester._store_pairs(
+                    patch, repo, f.get("filename", ""), event.get("repo", {}).get("url", ""), "event:push"
+                )
             msg = (detail.get("commit") or {}).get("message") or ""
             for ex in extract_from_text(msg, "commit-message"):
                 found += self._store(ex, repo, "commit-message", "", "event:push")
@@ -139,6 +142,7 @@ class EventHarvester:
             if text:
                 for ex in extract_from_patch(text):
                     found += self._store(ex, repo, f"pr:{number}", patch_url, "event:pr")
+                found += self.harvester._store_pairs(text, repo, f"pr:{number}", patch_url, "event:pr")
         return found
 
     async def _body(self, event: dict, kind: str) -> int:
@@ -174,6 +178,7 @@ class EventHarvester:
                 continue
             for ex in extract_from_text(text, path):
                 found += self._store(ex, repo, path, "", "event:" + kind)
+            found += self.harvester._store_pairs(text, repo, path, "", "event:" + kind)
         return found
 
     async def process(self, event: dict) -> int:

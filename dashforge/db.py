@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS keys (
     latency_ms   INTEGER,
     first_working TEXT,
     working_count INTEGER NOT NULL DEFAULT 0,
-    proof        TEXT
+    proof        TEXT,
+    endpoint     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_keys_status ON keys(status, next_check);
 CREATE INDEX IF NOT EXISTS idx_keys_working ON keys(status, first_working);
@@ -160,6 +161,10 @@ class Database:
         self.lock = threading.RLock()
         with self.lock:
             self.conn.executescript(SCHEMA)
+            try:
+                self.conn.execute("ALTER TABLE keys ADD COLUMN endpoint TEXT")
+            except sqlite3.OperationalError:
+                pass
             self.conn.commit()
 
     # ------------------------------------------------------------------ keys
@@ -175,6 +180,7 @@ class Database:
         context: str | None = None,
         confidence: float = 0.0,
         query: str | None = None,
+        endpoint: str | None = None,
     ) -> bool:
         now = iso()
         context = (context or "")[:800]
@@ -184,10 +190,10 @@ class Database:
                 """
                 INSERT OR IGNORE INTO keys
                   (key, kind, status, confidence, source, repo, path, url, context,
-                   first_seen, last_seen)
-                VALUES (?, ?, 'new', ?, ?, ?, ?, ?, ?, ?, ?)
+                   first_seen, last_seen, endpoint)
+                VALUES (?, ?, 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (key, kind, float(confidence), source, repo, path, url, context, now, now),
+                (key, kind, float(confidence), source, repo, path, url, context, now, now, endpoint),
             )
             inserted = cur.rowcount > 0
             if not inserted:
@@ -195,10 +201,11 @@ class Database:
                     """
                     UPDATE keys SET last_seen=?,
                         confidence=MAX(confidence, ?),
-                        provenance=provenance+1
+                        provenance=provenance+1,
+                        endpoint=COALESCE(endpoint, ?)
                     WHERE key=?
                     """,
-                    (now, float(confidence), key),
+                    (now, float(confidence), endpoint, key),
                 )
             if repo or path:
                 self.conn.execute(

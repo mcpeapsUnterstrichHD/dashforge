@@ -128,7 +128,6 @@ OTHER_PROVIDERS = (
 NON_DASHSCOPE_PREFIXES = (
     "sk-ant-",
     "sk-proj-",
-    "sk-or-",
     "sk-live-",
     "sk-test-",
     "sk-svcacct-",
@@ -169,6 +168,11 @@ class Extracted:
 
 
 def _valid_body(raw: str, kind: str) -> tuple[bool, str | None]:
+    if kind == "openrouter":
+        body = raw.split("sk-or-", 1)[-1]
+        if len(body) >= 20 and re.fullmatch(r"[A-Za-z0-9_\-]{20,120}", body) and not PLACEHOLDER_RE.search(body):
+            return True, "or"
+        return False, "shape"
     if kind == "plan":
         body = raw[len("sk-sp-") :]
     else:
@@ -182,14 +186,11 @@ def _valid_body(raw: str, kind: str) -> tuple[bool, str | None]:
     if kind == "standard":
         if re.fullmatch(r"[0-9a-f]{32}", body):
             return True, "hex32"
-        # rare long hex variants are accepted only with strong context later
         if re.fullmatch(r"[0-9a-f]{40,64}", body):
             return True, "hex-long"
-        # 2026 platforms may issue alphanumeric secrets; require strong context
         if re.fullmatch(r"[A-Za-z0-9]{24,64}", body):
             return True, "alnum"
         return False, "shape"
-    # plan keys: opaque token, require some entropy and length
     if re.fullmatch(r"[A-Za-z0-9_\-]{16,120}", body):
         return True, "plan"
     return False, "shape"
@@ -222,7 +223,8 @@ def extract_from_text(text: str, path: str = "", _allow_decode: bool = True) -> 
             "moonshot", "kimi", "qwencloud", "bigmodel", "zhipu", "glm-",
             "one-api", "new-api", "litellm", "dify", "fastgpt", "lobechat",
             "nextchat", "open-webui", "ragflow", "maxkb", "mcp", "anthropic",
-            "deepseek", "langfuse", "portkey", "helicone",
+            "deepseek", "langfuse", "portkey", "helicone", "openrouter",
+            "siliconflow", "novita", "deepinfra", "together", "fireworks",
         )
     )
     out: list[Extracted] = []
@@ -233,7 +235,10 @@ def extract_from_text(text: str, path: str = "", _allow_decode: bool = True) -> 
         raw = raw.rstrip("-_.,;:)]}\"'")
         if raw in seen:
             continue
-        kind = "plan" if m.group(1) else "standard"
+        if raw.startswith("sk-or-"):
+            kind = "openrouter"
+        else:
+            kind = "plan" if m.group(1) else "standard"
         if kind == "standard" and raw.startswith(NON_DASHSCOPE_PREFIXES):
             continue
         ok, shape = _valid_body(raw, kind)
@@ -262,12 +267,16 @@ def extract_from_text(text: str, path: str = "", _allow_decode: bool = True) -> 
             score += 0.35
         if zhipu_var:
             score += 0.6
+        if kind == "openrouter":
+            score += 0.5
+        if re.search(r"openrouter|siliconflow|novita|deepinfra|one-api|new-api|litellm|portkey", low_var + " " + low_window):
+            score += 0.3
         if kind == "plan":
             score += 0.08
         if shape == "hex-long":
             score += 0.05
 
-        var_is_other = any(p in low_var for p in OTHER_PROVIDERS) and not moonshot_var and not zhipu_var
+        var_is_other = any(p in low_var for p in OTHER_PROVIDERS) and not moonshot_var and not zhipu_var and kind != "openrouter"
         line_has_dashscope = any(h in low_line for h in DASHSCOPE_HINTS)
         window_has_dashscope = any(h in low_window for h in DASHSCOPE_HINTS)
         if var_is_other and not line_has_dashscope and not window_has_dashscope and not moonshot_ctx:
@@ -293,6 +302,8 @@ def extract_from_text(text: str, path: str = "", _allow_decode: bool = True) -> 
         threshold = 0.5
         if kind == "plan":
             threshold = 0.45
+        if kind == "openrouter":
+            threshold = 0.3
         if shape == "hex-long":
             threshold = 0.75
         if shape == "alnum":
@@ -355,6 +366,63 @@ def extract_from_text(text: str, path: str = "", _allow_decode: bool = True) -> 
                 if ex.key not in seen:
                     seen.add(ex.key)
                     out.append(ex)
+    return out
+
+
+URL_RE = re.compile(r"https?://[A-Za-z0-9._\-]+(?:\:[0-9]+)?(?:/[A-Za-z0-9._\-/%{}]*)?")
+GATEWAY_HINTS = (
+    "/v1", "/compatible-mode", "/api/paas", "/api/coding", "/api/v1", "/openai",
+    "/anthropic", "maas.", "dashscope", "moonshot", "bigmodel", "z.ai",
+    "openrouter", "siliconflow", "novita", "deepinfra", "together", "fireworks",
+    "groq", "perplexity", "x.ai", "mistral", "cohere", "one-api", "new-api",
+    "litellm", "portkey", "helicone", "braintrust", "langfuse", "azure",
+    "cognitiveservices", "qwencloud", "aliyuncs",
+)
+
+
+def _normalise_endpoint(url: str) -> str | None:
+    u = url.rstrip("/").rstrip(".,;:)\"'")
+    low = u.lower()
+    if not any(h in low for h in GATEWAY_HINTS):
+        return None
+    for suffix in ("/chat/completions", "/messages", "/responses", "/completions", "/embeddings"):
+        if low.endswith(suffix):
+            u = u[: -len(suffix)]
+            break
+    return u
+
+
+def extract_pairs(text: str, path: str = "") -> list[dict]:
+    """Find (base_url, api_key) pairs in leaked gateway/proxy configs.
+
+    These are high-value: a one-api/new-api/LiteLLM/custom proxy key often has
+    real balance and routes to DashScope/Qwen/Kimi/GLM upstreams.
+    """
+    if not text or len(text) > 300_000:
+        return []
+    lines = text.splitlines()
+    out: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for i, line in enumerate(lines):
+        for um in URL_RE.finditer(line):
+            ep = _normalise_endpoint(um.group(0))
+            if not ep:
+                continue
+            window = "\n".join(lines[max(0, i - 4) : i + 5])
+            for ex in extract_from_text(window, path, _allow_decode=False):
+                k = (ep, ex.key)
+                if k in seen:
+                    continue
+                seen.add(k)
+                out.append(
+                    {
+                        "endpoint": ep,
+                        "key": ex.key,
+                        "kind": "gateway",
+                        "confidence": max(0.6, ex.confidence),
+                        "context": " ".join(window.split())[:400],
+                    }
+                )
     return out
 
 

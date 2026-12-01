@@ -68,6 +68,35 @@ regions:
     key_kinds: [zhipu, plan]
     order: 66
 
+  # Aggregators that host the same flagships (sk- keys, same shape).
+  - name: siliconflow
+    label: SiliconFlow
+    region_id: cn
+    base_url: https://api.siliconflow.cn/v1
+    key_kinds: [standard]
+    order: 70
+
+  - name: novita
+    label: Novita AI
+    region_id: global
+    base_url: https://api.novita.ai/v3/openai
+    key_kinds: [standard]
+    order: 72
+
+  - name: deepinfra
+    label: DeepInfra
+    region_id: global
+    base_url: https://api.deepinfra.com/v1/openai
+    key_kinds: [standard]
+    order: 74
+
+  - name: openrouter
+    label: OpenRouter
+    region_id: global
+    base_url: https://openrouter.ai/api/v1
+    key_kinds: [openrouter]
+    order: 76
+
   - name: intl
     label: Singapore (intl)
     region_id: ap-southeast-1
@@ -114,35 +143,35 @@ regions:
 models:
   - id: qwen4-max
     label: QWEN 4 MAX
-    aliases: [qwen4-max]
+    aliases: [qwen4-max, Qwen/Qwen4-Max, qwen/qwen4-max]
     extra:
       enable_thinking: false
     primary: true
 
   - id: qwen3.8-max
     label: QWEN 3.8 MAX
-    aliases: [qwen3.8-max]
+    aliases: [qwen3.8-max, Qwen/Qwen3.8-Max, qwen/qwen3.8-max]
     extra:
       enable_thinking: false
     primary: false
 
   - id: qwen3.7-max
     label: QWEN 3.7 MAX
-    aliases: [qwen3.7-max]
+    aliases: [qwen3.7-max, Qwen/Qwen3.7-Max, qwen/qwen3.7-max]
     extra:
       enable_thinking: false
     primary: false
 
   - id: kimi-k3.1-pro
     label: KIMI K3.1
-    aliases: [kimi-k3.1-pro, kimi-k3.1-pro-highspeed, kimi-k3.1, kimi-k3]
+    aliases: [kimi-k3.1-pro, kimi-k3.1-pro-highspeed, kimi-k3.1, kimi-k3, moonshotai/Kimi-K3.1-Pro, moonshotai/kimi-k3.1-pro]
     extra:
       reasoning_effort: low
     primary: false
 
   - id: glm-5.3
     label: GLM 5.3
-    aliases: [glm-5.3, ZHIPU/GLM-5.3]
+    aliases: [glm-5.3, ZHIPU/GLM-5.3, zai-org/GLM-5.3, z-ai/glm-5.3, zai-org/glm-5.3]
     extra:
       thinking:
         type: disabled

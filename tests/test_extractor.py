@@ -58,9 +58,10 @@ def test_patch_only_added_lines():
     assert [k.key for k in keys] == [PATCH_KEY]
 
 
-def test_openrouter_not_dashscope():
+def test_openrouter_accepted_separately():
     or_key = "sk-or-v1-" + "0123456789abcdef0123456789abcdef"
     text = f"DASHSCOPE_API_KEY={KEY}\nOPENROUTER_API_KEY={or_key}\n"
     keys = extract_from_text(text)
-    assert len(keys) == 1
-    assert keys[0].key.startswith("sk-a1b2")
+    kinds = {k.key: k.kind for k in keys}
+    assert kinds[KEY] == "standard"
+    assert kinds[or_key] == "openrouter"

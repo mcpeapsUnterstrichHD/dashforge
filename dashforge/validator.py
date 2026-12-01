@@ -87,7 +87,7 @@ class Validator:
             "stream": False,
         }
         # Kimi K3 fixes temperature at 1.0 and rejects any other value.
-        if not alias.startswith("kimi"):
+        if "kimi" not in alias.lower():
             body["temperature"] = self.temperature
         if not drop_extra:
             body.update(spec.extra)
@@ -226,11 +226,26 @@ class Validator:
     async def validate_key(self, row) -> str:
         key = row["key"]
         kind = row["kind"]
-        regions = self.settings.regions_for(kind) or self.settings.regions_for("standard")
+        if kind == "gateway" and row["endpoint"]:
+            regions = [
+                Region(
+                    name="gateway",
+                    label="Leaked gateway",
+                    region_id="custom",
+                    base_url=row["endpoint"],
+                    key_kinds=("gateway",),
+                    order=0,
+                )
+            ]
+        else:
+            regions = self.settings.regions_for(kind) or self.settings.regions_for("standard")
         models = self.settings.flagships()
         primary = self.settings.primary_model
 
         routes = self.proxies.route_candidates(key, 3)
+        if kind == "openrouter":
+            # OpenRouter blocks datacentre IPs; prefer proxy egress.
+            routes = [r for r in routes if r is not None] or [None]
         results: dict[str, Outcome] = {}
         auth_region: Region | None = None
         auth_outcome: Outcome | None = None

@@ -13,7 +13,7 @@ import httpx
 from .config import Settings
 from .db import Database
 from .events import EventHarvester
-from .extractor import Extracted, extract_from_patch, extract_from_text
+from .extractor import Extracted, extract_from_patch, extract_from_text, extract_pairs
 from .github_client import GitHubError, GitHubPool
 from .queries import (
     COMMIT_KEYWORDS,
@@ -232,6 +232,27 @@ class Harvester:
             self.stats.inc("keys_new" if new else "keys_duplicate")
         return 1 if new else 0
 
+    def _store_pairs(self, text: str, repo: str, path: str, url: str, query: str) -> int:
+        n = 0
+        for pair in extract_pairs(text, path):
+            new = self.db.add_key(
+                pair["key"],
+                "gateway",
+                source="github",
+                repo=repo,
+                path=path,
+                url=url,
+                context=pair["context"],
+                confidence=pair["confidence"],
+                query=query,
+                endpoint=pair["endpoint"],
+            )
+            if self.stats:
+                self.stats.inc("keys_extracted")
+                self.stats.inc("keys_new" if new else "keys_duplicate")
+            n += 1 if new else 0
+        return n
+
     async def _process_item(self, item: dict, query: str) -> int:
         repo = (item.get("repository") or {}).get("full_name") or ""
         path = item.get("path") or ""
@@ -251,6 +272,7 @@ class Harvester:
         html_url = item.get("html_url") or ""
         for ex in extracted:
             found_new += self._store(ex, repo, path, html_url, query)
+        found_new += self._store_pairs(text, repo, path, html_url, query)
         self.db.update_blob(blob_sha, len(extracted))
         return found_new
 
@@ -318,6 +340,9 @@ class Harvester:
                 found += self._store(
                     ex, full, path, f"https://github.com/{full}/blob/{branch}/{quote(path, safe='/')}", "repo-mining"
                 )
+            found += self._store_pairs(
+                raw, full, path, f"https://github.com/{full}/blob/{branch}/{quote(path, safe='/')}", "repo-mining"
+            )
 
         await asyncio.gather(*[one(e) for e in entries])
         self.db.finish_repo(full, fetched, found, "done", branch)
