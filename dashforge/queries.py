@@ -412,6 +412,15 @@ def generate_dorks() -> list[str]:
     add('"sk-" "dashscope" "workspace"')
     add('"sk-" "百炼" -filename:example -filename:readme')
     add('"sk-" "通义" -filename:example -filename:readme')
+    # logs / dumps / exports that accidentally contain keys
+    for f in ("debug.log", "error.log", "app.log", "nohup.out", "output.log",
+              "dump.sql", "backup.sql", "data.sql", "channels.json", "tokens.json",
+              "config.json", "backup.json", "export.csv", "data.csv", "keys.csv"):
+        add(f'"sk-" filename:{f}')
+    add('"sk-" extension:sql "dashscope"')
+    add('"sk-" extension:ipynb "dashscope"')
+    add('"sk-" extension:tfstate')
+    add('"sk-" extension:log "dashscope"')
     return out
 
 
