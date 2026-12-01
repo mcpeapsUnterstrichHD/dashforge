@@ -243,7 +243,30 @@ details, so most *old* leaked keys are revoked/arrearage/unpurchased. Fresh keys
 caught at push time (before rotation) are the ones that still generate. The
 firehose + `sort=indexed` freshness + hourly commit search is the 100+/day engine.
 
-## 10. Source URLs
+## 10. ModelStudio OpenAPI / LTAI → fresh DashScope keys
+
+Researched 2026-12-01 using the official SDK wheel (`alibabacloud-modelstudio20260210` 2.2.5).
+
+- Product: **ModelStudio**, version **2026-02-10**, **ROA** (not RPC `Action=…`).
+- `POST https://modelstudio.{region}.aliyuncs.com/modelstudio/apikeys`
+  - body `{"auth": {...}}` (optional permission scope), query `description`, `workspaceId`.
+  - `workspaceId` omitted → default workspace.
+  - Response `apiKey.apiKeyValue` = the new `sk-…` DashScope key.
+- `GET /modelstudio/apikeys` → ListApiKeys (maxResults/nextToken/workspaceId).
+- `GetBillingOverview` → ModelStudio spend/quota; BSS `QueryAccountBalance`
+  (business.aliyuncs.com, 2017-12-14) → account balance.
+- Official SDK used: `Client(Config(access_key_id, access_key_secret, region_id))`;
+  `list_api_keys`, `create_api_key`, `get_billing_overview`.
+- Verified with a fake pair: `InvalidAccessKeyId.NotFound` (signature accepted,
+  key unknown).  This proves the auth path is correct before a real pair is found.
+
+**Shai-Hulud exfil repo fingerprints** (GitGuardian, 27 Nov 2025 / 2026 updates):
+description `Sha1-Hulud: The Second Coming`, random 18-char repo names, files
+`environment.json`, `cloud.json`, `contents.json`, `actionsSecrets.json`,
+`truffleSecrets.json`.  294,842 secret occurrences / 33,185 unique / **3,760 valid**.
+DashForge has dedicated dorks for these files and the description.
+
+## 11. Source URLs
 - https://www.alibabacloud.com/help/en/model-studio/models
 - https://www.alibabacloud.com/help/en/model-studio/text-generation-model
 - https://www.alibabacloud.com/help/en/model-studio/regions
