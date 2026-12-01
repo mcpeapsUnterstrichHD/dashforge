@@ -333,6 +333,13 @@ class Validator:
                 "checked_at": iso_ms(),
                 "source": {"repo": row["repo"], "path": row["path"], "url": row["url"]},
                 "matrix": {m.id: _mini(results[m.id]) for m in models if m.id in results},
+                "request": {
+                    "endpoint": auth_region.chat_url,
+                    "model": first.alias,
+                    "max_tokens": self.max_tokens,
+                    "enable_thinking": ok_specs[0].extra.get("enable_thinking"),
+                },
+                "raw_response": json.dumps(first.raw, ensure_ascii=False)[:4000] if first.raw else None,
             }
             evidence_path = self._save_evidence(key, proof)
             self.db.finish_key(

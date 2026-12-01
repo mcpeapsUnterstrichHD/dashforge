@@ -5,6 +5,7 @@ import asyncio
 import logging
 from datetime import timedelta
 from typing import Iterable
+from urllib.parse import quote
 
 from .config import Settings
 from .db import Database
@@ -14,12 +15,92 @@ from .queries import (
     COMMIT_KEYWORDS,
     ISSUE_KEYWORDS,
     POLL_CODE_QUERIES,
+    REPO_SEARCH_QUERIES,
     seed_queries,
     shard_query,
 )
 from .util import chunked, iso, utcnow
 
 log = logging.getLogger("dashforge.harvest")
+
+SKIP_PATH_PARTS = (
+    "node_modules/",
+    "vendor/",
+    "site-packages/",
+    ".venv/",
+    "venv/",
+    "dist/",
+    "build/",
+    ".next/",
+    ".nuxt/",
+    "target/",
+    "pods/",
+    ".gradle/",
+    "coverage/",
+    "__pycache__/",
+    ".git/",
+    ".idea/",
+    "third_party/",
+    "third-party/",
+)
+CONFIG_EXTS = (".py", ".yaml", ".yml", ".json", ".toml", ".ini", ".conf", ".env", ".js", ".ts", ".go", ".java")
+CONFIG_NAMES = (
+    "config",
+    "settings",
+    "credentials",
+    "secret",
+    "secrets",
+    "application",
+    "appsettings",
+    "environment",
+    "variables",
+    "llm",
+    "providers",
+    "model",
+)
+
+
+def repo_priority(query: str) -> int:
+    q = (query or "").lower()
+    if any(x in q for x in ("qwen4-max", "kimi-k3.1", "glm-5.3")):
+        return 100
+    if "dashscope-intl" in q or "ap-southeast-1" in q:
+        return 100
+    if "filename:.env" in q or "path:config" in q or "path:settings" in q or "extension:env" in q:
+        return 80
+    if "dashscope" in q or "bailian" in q:
+        return 50
+    return 10
+
+
+def candidate_paths(tree: dict, limit: int = 30) -> list[tuple[int, str, str, int]]:
+    entries: list[tuple[int, str, str, int]] = []
+    for t in (tree or {}).get("tree", []):
+        if t.get("type") != "blob":
+            continue
+        path = t.get("path") or ""
+        low = path.lower()
+        if any(part in low for part in SKIP_PATH_PARTS):
+            continue
+        name = low.rsplit("/", 1)[-1]
+        rank = 0
+        if name == ".env":
+            rank = 10 if "/" not in path else 11
+        elif name.startswith(".env") or name.endswith(".env"):
+            rank = 12
+        elif name in ("config.py", "settings.py", "config.yaml", "config.yml", "config.json",
+                      "settings.yaml", "settings.yml", "settings.json", "application.yml",
+                      "application.yaml", "application.properties", "appsettings.json"):
+            rank = 20
+        elif any(n in name for n in CONFIG_NAMES) and name.endswith(CONFIG_EXTS):
+            rank = 30
+        elif name.endswith(".env.example") or name.endswith(".env.sample"):
+            rank = 40
+        if rank:
+            entries.append((rank, path, t.get("sha") or "", int(t.get("size") or 0)))
+    entries.sort(key=lambda x: (x[0], len(x[1])))
+    return entries[:limit]
+
 
 
 class Harvester:
@@ -67,6 +148,8 @@ class Harvester:
         repo = (item.get("repository") or {}).get("full_name") or ""
         path = item.get("path") or ""
         blob_sha = item.get("sha") or ""
+        if repo:
+            self.db.add_repo(repo, query, repo_priority(query))
         if not blob_sha or not self.db.mark_blob(blob_sha, repo, path):
             return 0
         text = await self.pool.fetch_blob(item, self.max_file_bytes)
@@ -97,6 +180,69 @@ class Harvester:
 
         await asyncio.gather(*[one(it) for it in items])
         return total
+
+    # ----------------------------------------------------------- repo mining
+    async def mine_repo(self, row) -> int:
+        full = row["full_name"]
+        info = await self.pool.get_repo(full)
+        if not info:
+            self.db.finish_repo(full, 0, 0, "error")
+            return 0
+        branch = info.get("default_branch") or "main"
+        tree = await self.pool.get_tree(full, branch)
+        entries = candidate_paths(tree or {}, limit=30)
+        if not entries:
+            self.db.finish_repo(full, 0, 0, "done", branch)
+            return 0
+        found = 0
+        fetched = 0
+        sem = asyncio.Semaphore(6)
+
+        async def one(entry):
+            nonlocal found, fetched
+            _rank, path, sha, size = entry
+            if size and size > self.max_file_bytes:
+                return
+            if sha and not self.db.mark_blob(sha, full, path):
+                return
+            async with sem:
+                raw = await self.pool.fetch_raw(
+                    f"https://raw.githubusercontent.com/{full}/{quote(branch, safe='')}/{quote(path, safe='/')}",
+                    self.max_file_bytes,
+                )
+            if not raw:
+                return
+            fetched += 1
+            if self.stats:
+                self.stats.inc("files_fetched")
+            extracted = extract_from_text(raw, path)[: self.max_candidates]
+            for ex in extracted:
+                found += self._store(
+                    ex, full, path, f"https://github.com/{full}/blob/{branch}/{quote(path, safe='/')}", "repo-mining"
+                )
+
+        await asyncio.gather(*[one(e) for e in entries])
+        self.db.finish_repo(full, fetched, found, "done", branch)
+        if self.stats:
+            self.stats.inc("repos_scanned")
+        if found:
+            log.info("repo mined %s: files=%s new_keys=%s", full, fetched, found)
+        return found
+
+    async def run_repos(self, workers: int = 3) -> None:
+        async def worker(i: int):
+            while not self._stop.is_set():
+                row = self.db.claim_repo()
+                if row is None:
+                    await self._sleep(5)
+                    continue
+                try:
+                    await self.mine_repo(row)
+                except Exception as exc:
+                    log.debug("repo mining failed %s: %s", row["full_name"], exc)
+                    self.db.finish_repo(row["full_name"], 0, 0, "error")
+
+        await asyncio.gather(*[worker(i) for i in range(max(1, workers))])
 
     # -------------------------------------------------------------- backfill
     async def ensure_seeded(self) -> None:
@@ -196,6 +342,7 @@ class Harvester:
                     continue
                 if self.stats:
                     self.stats.inc("commits_scanned")
+                self.db.add_repo(repo, q, repo_priority(q))
                 found = 0
                 # message leaks
                 message = (item.get("commit", {}).get("message") or "")
@@ -243,6 +390,8 @@ class Harvester:
                 body = (item.get("body") or "")
                 repo = (item.get("repository_url") or "").replace("https://api.github.com/repos/", "")
                 url = item.get("html_url", "")
+                if repo:
+                    self.db.add_repo(repo, q, repo_priority(q))
                 for ex in extract_from_text(body, "issue-body")[: self.max_candidates]:
                     found_total += self._store(ex, repo, f"issue:{item.get('number')}", url, q)
         self.db.kv_set("issue_since", scan_until)
@@ -257,8 +406,77 @@ class Harvester:
                 log.exception("issue poll error: %s", exc)
             await self._sleep(900)
 
+    # ----------------------------------------------------------- repo search
+    async def poll_repo_search_once(self) -> int:
+        added = 0
+        for q in REPO_SEARCH_QUERIES:
+            try:
+                data = await self.pool.search_repos(q, page=1, per_page=50)
+            except GitHubError as exc:
+                log.debug("repo search failed %s: %s", q, exc)
+                continue
+            for item in data.get("items", [])[:50]:
+                full = item.get("full_name")
+                if full and self.db.add_repo(full, q, 120):
+                    added += 1
+        return added
+
+    async def run_repo_search(self) -> None:
+        while not self._stop.is_set():
+            try:
+                n = await self.poll_repo_search_once()
+                log.info("repo search: new_repos=%s", n)
+            except Exception as exc:
+                log.exception("repo search error: %s", exc)
+            await self._sleep(600)
+
+    # ---------------------------------------------------------------- gists
+    async def poll_gists_once(self) -> int:
+        since = self.db.kv_get("gist_since") or iso(utcnow() - timedelta(hours=6))
+        found_total = 0
+        try:
+            gists = await self.pool.public_gists(since=since, page=1)
+        except GitHubError as exc:
+            log.debug("gist fetch failed: %s", exc)
+            return 0
+        for gist in gists[:100]:
+            if self.stats:
+                self.stats.inc("gists_scanned")
+            for name, meta in (gist.get("files") or {}).items():
+                low = (name or "").lower()
+                if not (
+                    low.startswith(".env")
+                    or low.endswith(".env")
+                    or "config" in low
+                    or "settings" in low
+                    or "secret" in low
+                    or low.endswith((".py", ".yaml", ".yml", ".json", ".md", ".txt"))
+                ):
+                    continue
+                raw_url = meta.get("raw_url")
+                if not raw_url:
+                    continue
+                text = await self.pool.fetch_raw(raw_url, self.max_file_bytes)
+                if not text:
+                    continue
+                for ex in extract_from_text(text, name)[: self.max_candidates]:
+                    found_total += self._store(
+                        ex, "gist:" + str(gist.get("id")), name, gist.get("html_url", ""), "gists"
+                    )
+        self.db.kv_set("gist_since", iso(utcnow()))
+        return found_total
+
+    async def run_gists(self) -> None:
+        while not self._stop.is_set():
+            try:
+                n = await self.poll_gists_once()
+                log.info("gist poll: new=%s", n)
+            except Exception as exc:
+                log.exception("gist poll error: %s", exc)
+            await self._sleep(300)
+
     # ------------------------------------------------------------------ all
-    async def run(self, *, backfill: bool = True, fresh: bool = True, commits: bool = True, issues: bool = True):
+    async def run(self, *, backfill: bool = True, fresh: bool = True, commits: bool = True, issues: bool = True, repos: bool = True, gists: bool = True):
         tasks = []
         if backfill and self.settings.harvest_cfg.get("backfill_enabled", True):
             tasks.append(asyncio.create_task(self.run_backfill(), name="backfill"))
@@ -268,6 +486,16 @@ class Harvester:
             tasks.append(asyncio.create_task(self.run_commits(), name="commits"))
         if issues and self.settings.harvest_cfg.get("issues_enabled", True):
             tasks.append(asyncio.create_task(self.run_issues(), name="issues"))
+        if repos and self.settings.harvest_cfg.get("repo_mining", True):
+            tasks.append(
+                asyncio.create_task(
+                    self.run_repos(self.settings.harvest_cfg.get("repo_workers", 3)), name="repos"
+                )
+            )
+        if gists and self.settings.harvest_cfg.get("gists_enabled", True):
+            tasks.append(asyncio.create_task(self.run_gists(), name="gists"))
+        if self.settings.harvest_cfg.get("repo_search_enabled", True):
+            tasks.append(asyncio.create_task(self.run_repo_search(), name="repo-search"))
         if not tasks:
             return
         try:

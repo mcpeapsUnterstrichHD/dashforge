@@ -13,6 +13,7 @@ logs/
 research/*.json
 research/*.out
 research/*.log
+research/*.py
 
 # Secrets – NEVER commit
 secrets/

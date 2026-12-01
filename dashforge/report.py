@@ -167,6 +167,16 @@ def build_report(
             lines.append(f"| `{k}` | {v.get('total',0):,} | {v.get('done',0):,} | {v.get('found',0):,} |")
         lines.append("")
 
+    repos = db_stats.get("repos", {})
+    if repos:
+        lines.append("## Repo mining")
+        lines.append("")
+        lines.append("| Статус | Репозиториев | Ключей |")
+        lines.append("|---|---:|---:|")
+        for k, v in repos.items():
+            lines.append(f"| `{k}` | {v.get('n',0):,} | {v.get('keys',0):,} |")
+        lines.append("")
+
     if run_stats:
         lines.append("## Метрики запуска")
         lines.append("")
@@ -182,7 +192,7 @@ def build_report(
     lines.append(
         "1. **Сбор.** GitHub Code Search (адаптивное шардирование по языкам/путям, "
         "чтобы обойти лимит 1000 результатов на запрос), свежесть через `sort=indexed`, "
-        "поиск по коммитам и issue/PR."
+        "поиск по коммитам, issue/PR, публичным gists и repo mining (git tree + raw)."
     )
     lines.append(
         "2. **Извлечение.** Формат DashScope `sk-` + 32 lowercase hex и плановые `sk-sp-…`; "

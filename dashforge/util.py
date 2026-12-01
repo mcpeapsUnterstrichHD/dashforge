@@ -217,6 +217,8 @@ class Stats:
             "checks_error": 0,
             "keys_working": 0,
             "keys_dead": 0,
+            "repos_scanned": 0,
+            "gists_scanned": 0,
             "proxy_ok": 0,
             "proxy_bad": 0,
         }

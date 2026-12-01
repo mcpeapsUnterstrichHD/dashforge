@@ -34,6 +34,10 @@ harvest:
   commit_lookback_minutes: 240
   commit_overlap_minutes: 45
   issue_lookback_days: 3
+  repo_mining: true
+  repo_workers: 3
+  gists_enabled: true
+  repo_search_enabled: true
   max_candidates_per_file: 50
   max_file_bytes: 900000
   backfill_batch: 100

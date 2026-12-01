@@ -26,7 +26,9 @@ freshness poll     ─┘   (sk-…/sk-sp-…)  (dedupe)   (3 flagships,
 
 - **Harvest**: 12+ GitHub-токенов, у каждого своё окно 10 поисков/мин; обработка secondary limit
   (`try again in Xs`), ротация, cooldown, адаптивное шардирование запросов (обход лимита 1000
-  результатов), свежесть через `sort=indexed`, issues/PR и коммиты.
+  результатов), свежесть через `sort=indexed`, issues/PR, коммиты, публичные gists и
+  **repo mining** (обход дерева репозиториев, которые используют флагманы, и вытягивание
+  `.env`/config-файлов через raw.githubusercontent — без лимита поиска).
 - **Extract**: `sk-` + 32 hex и плановые `sk-sp-…`; контекстная привязка к DashScope; отсечение
   плейсхолдеров, `sk-proj-`, `sk-ant-`, `sk-or-v1-`, DeepSeek/OpenAI и прочего шума.
 - **Validate**: определение домашнего региона (`intl` / `cn` / `hk` и плановые endpoint-ы),

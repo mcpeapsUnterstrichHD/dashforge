@@ -110,6 +110,20 @@ CREATE TABLE IF NOT EXISTS blobs (
     keys_found INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS repos (
+    full_name   TEXT PRIMARY KEY,
+    default_branch TEXT,
+    discovered_by TEXT,
+    priority    INTEGER NOT NULL DEFAULT 0,
+    status      TEXT NOT NULL DEFAULT 'new',
+    first_seen  TEXT NOT NULL,
+    last_seen   TEXT NOT NULL,
+    scanned_at  TEXT,
+    files_found INTEGER NOT NULL DEFAULT 0,
+    keys_found  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_repos_pick ON repos(status, priority, scanned_at);
+
 CREATE TABLE IF NOT EXISTS kv (
     k TEXT PRIMARY KEY,
     v TEXT
@@ -438,6 +452,71 @@ class Database:
             self.conn.execute("UPDATE commits SET found=? WHERE sha=?", (found, sha))
             self.conn.commit()
 
+    # -------------------------------------------------------------- repos
+    def add_repo(self, full_name: str, query: str = "", priority: int = 0) -> bool:
+        now = iso()
+        with self.lock:
+            cur = self.conn.execute(
+                """
+                INSERT OR IGNORE INTO repos(full_name, discovered_by, priority, first_seen, last_seen)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (full_name, query[:200], priority, now, now),
+            )
+            self.conn.execute(
+                "UPDATE repos SET last_seen=?, priority=MAX(priority, ?) WHERE full_name=?",
+                (now, priority, full_name),
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
+
+    def claim_repo(self, stale_minutes: int = 60) -> sqlite3.Row | None:
+        now = iso()
+        cutoff = after(minutes=-stale_minutes)
+        with self.lock:
+            self.conn.execute(
+                "UPDATE repos SET status='new' WHERE status='scanning' AND (scanned_at IS NULL OR scanned_at < ?)",
+                (cutoff,),
+            )
+            row = self.conn.execute(
+                """
+                SELECT * FROM repos
+                WHERE status='new'
+                   OR (status='done' AND (scanned_at IS NULL OR scanned_at < ?))
+                ORDER BY priority DESC, first_seen ASC
+                LIMIT 1
+                """,
+                (after(days=-7),),
+            ).fetchone()
+            if row is None:
+                self.conn.commit()
+                return None
+            self.conn.execute(
+                "UPDATE repos SET status='scanning', scanned_at=? WHERE full_name=?",
+                (now, row["full_name"]),
+            )
+            self.conn.commit()
+            return self.conn.execute("SELECT * FROM repos WHERE full_name=?", (row["full_name"],)).fetchone()
+
+    def finish_repo(self, full_name: str, files_found: int, keys_found: int, status: str = "done", branch: str | None = None) -> None:
+        with self.lock:
+            self.conn.execute(
+                """
+                UPDATE repos SET status=?, files_found=?, keys_found=?,
+                    scanned_at=?, default_branch=COALESCE(?, default_branch)
+                WHERE full_name=?
+                """,
+                (status, files_found, keys_found, iso(), branch, full_name),
+            )
+            self.conn.commit()
+
+    def repo_counts(self) -> dict:
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT status, COUNT(*) n, SUM(keys_found) keys FROM repos GROUP BY status"
+            ).fetchall()
+            return {r["status"]: {"n": r["n"], "keys": r["keys"] or 0} for r in rows}
+
     # -------------------------------------------------------------------- kv
     def kv_get(self, k: str, default: str | None = None) -> str | None:
         with self.lock:
@@ -527,6 +606,7 @@ class Database:
                 "checks_24h": checks_24h,
                 "top_sources": top_sources,
                 "recent_working": recent,
+                "repos": self.repo_counts(),
             }
 
     def rows_by_status(self, statuses: Sequence[str]) -> list[sqlite3.Row]:

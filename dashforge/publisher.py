@@ -101,6 +101,15 @@ class Vault:
     def push_state(self, settings: Settings, exports: Path) -> dict:
         self.ensure_repo(private=True)
         state_path = settings.publish_cfg.get("state_path", "state/dashforge.db.gz")
+        # checkpoint WAL so the copied file contains every committed row
+        try:
+            import sqlite3
+
+            conn = sqlite3.connect(str(settings.db_path))
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            conn.close()
+        except Exception:
+            pass
         db_bytes = settings.db_path.read_bytes()
         compressed = gzip.compress(db_bytes, compresslevel=6)
         self.put_file(state_path, compressed, "state: update database")

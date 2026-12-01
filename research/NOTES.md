@@ -1,4 +1,4 @@
-# Research notes — DashScope surface (2026-12-01)
+﻿# Research notes вЂ” DashScope surface (2026-12-01)
 
 All facts below were re-checked against live docs/API on 2026-12-01. Docs timestamps:
 `models` 2026-11-27, `text-generation-model` 2026-11-16, `regions` 2026-11-30,
@@ -18,7 +18,7 @@ Key/base-URL must be paired; mixing gives 401/403. A Model Studio key is a singl
 starting with `sk-` (not an AccessKey pair). A key is displayed in full only once at creation.
 
 Observed leaked key shape (live GitHub samples): `sk-` + **32 lowercase hex** characters,
-e.g. `sk-17f8e058b7894196af590d853ec2af55`. Plan keys: `sk-sp-…` with an opaque body.
+e.g. `sk-17f8e058b7894196af590d853ec2af55`. Plan keys: `sk-sp-вЂ¦` with an opaque body.
 
 Coding Plan details (TheRouter, 2026-05-26, citing Alibaba docs):
 - standard base `https://dashscope.aliyuncs.com/compatible-mode/v1`, key `sk-`
@@ -97,7 +97,30 @@ Notes:
 - A 200 with empty `content` can happen with thinking models; response may contain
   `reasoning_content`. DashForge retries with more tokens and accepts reasoning-only output.
 
-## 5. Rate limits / API constraints
+## 5. Free quota (critical for working keys)
+
+Source: https://www.alibabacloud.com/help/en/model-studio/new-free-quota (2026-11-28)
+
+- Free quota exists **only in Singapore (`intl`)**; Beijing/HK/US/EU/JP have none.
+- Granted automatically on first Model Studio activation; typically 1M tokens **per model**;
+  valid **90 days** from activation / model release / approval (whichever is later).
+- Each model (including snapshots) has an independent quota.
+- When the quota is exhausted and **Free Quota Only** is enabled, the API returns
+  HTTP 403 `AllocationQuota.FreeTierOnly`. Without Free Quota Only, billing continues
+  pay-as-you-go and can put the account into arrears.
+- **Arrears are isolated by commodity code**: even models with free quota stop working
+  until the arrears are settled. This is exactly the `Arrearage` (400) seen for CN keys.
+- Free quotas removed on 2026-11-19 include `qwen3.7-max`; on 2026-11-15:
+  `kimi-k3`, `deepseek-v4-pro`; on 2026-10-29: `glm-5.1`, `glm-5.2`, `qwen-max`, etc.
+  This is consistent with the current flagships (`qwen4-max`, `kimi-k3.1-pro`, `glm-5.3`)
+  still carrying new-user quota.
+- OAuth authentication has a separate free quota (2,000 calls/day), unrelated to API keys.
+
+Consequence: the highest-value candidates are **Singapore (intl) keys created/activated
+within the last 90 days**. The query corpus therefore prioritises `dashscope-intl`,
+`ap-southeast-1`, non-example `.env` files and recently indexed code.
+
+## 6. Rate limits / API constraints
 
 Source: https://www.alibabacloud.com/help/en/model-studio/rate-limit (docs) + live headers.
 
@@ -108,14 +131,14 @@ Source: https://www.alibabacloud.com/help/en/model-studio/rate-limit (docs) + li
 - Temporary keys: max 1800 s.
 
 GitHub:
-- Search API: code search 10 req/min per token, max 1000 results per query (10 pages × 100).
+- Search API: code search 10 req/min per token, max 1000 results per query (10 pages Г— 100).
 - Core API: 5000 req/h per token (observed 3000-4700 remaining after bootstrap).
-- Secondary limit responses: `429 {"message":"try again in 367.3s"}` — must be parsed
+- Secondary limit responses: `429 {"message":"try again in 367.3s"}` вЂ” must be parsed
   per token and rotated; a single token can be cooling for minutes.
 - Commit search searches commit messages (not diffs); issues search covers bodies/comments.
 - Code search supports `sort=indexed&order=desc` for freshness (used by the poller).
 
-## 6. Leak corpus observations
+## 7. Leak corpus observations
 
 Pilot run (2026-12-01, 37 queries, 1382 files):
 - 41 unique `sk-` keys extracted after placeholder/context filtering.
@@ -132,7 +155,7 @@ This drives the design: continuous freshness polling + large backfill + strict v
 not a one-shot scrape. The export is evidence-first; a key is never reported as working
 without a stored completion.
 
-## 7. Source URLs
+## 8. Source URLs
 
 - https://www.alibabacloud.com/help/en/model-studio/models
 - https://www.alibabacloud.com/help/en/model-studio/text-generation-model
@@ -143,3 +166,4 @@ without a stored completion.
 - https://www.alibabacloud.com/help/en/model-studio/rate-limit
 - https://therouter.ai/news/dashscope-coding-plan-routing-isolation/
 - https://github.com/dashscope/dashscope-sdk-python
+

@@ -13,6 +13,7 @@ import random
 import time
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -272,11 +273,42 @@ class GitHubPool:
             return {"total_count": 0, "items": []}
         raise GitHubError(f"issue search failed {resp.status_code}: {resp.text[:200]}")
 
+    async def search_repos(self, q: str, page: int = 1, per_page: int = 100) -> dict:
+        resp = await self.request(
+            "GET",
+            f"{self.api}/search/repositories",
+            kind="search",
+            params={"q": q, "page": page, "per_page": min(100, per_page), "sort": "updated", "order": "desc"},
+        )
+        if resp.status_code == 200:
+            return resp.json()
+        if resp.status_code == 422:
+            return {"total_count": 0, "items": []}
+        raise GitHubError(f"repo search failed {resp.status_code}: {resp.text[:200]}")
+
+    async def public_gists(self, since: str | None = None, page: int = 1) -> list[dict]:
+        params: dict[str, Any] = {"per_page": 100, "page": page}
+        if since:
+            params["since"] = since
+        resp = await self.request("GET", f"{self.api}/gists/public", kind="core", params=params)
+        if resp.status_code == 200:
+            data = resp.json()
+            return data if isinstance(data, list) else []
+        return []
+
     async def get_commit(self, repo: str, sha: str) -> dict | None:
         resp = await self.request("GET", f"{self.api}/repos/{repo}/commits/{sha}", kind="core")
         if resp.status_code == 200:
             return resp.json()
         return None
+
+    async def get_repo(self, full_name: str) -> dict | None:
+        return await self.get_json(f"/repos/{full_name}")
+
+    async def get_tree(self, full_name: str, branch: str) -> dict | None:
+        return await self.get_json(
+            f"/repos/{full_name}/git/trees/{quote(branch, safe='')}?recursive=1"
+        )
 
     async def get_json(self, url: str, kind: str = "core") -> dict | None:
         if url.startswith("/"):
@@ -320,7 +352,7 @@ class GitHubPool:
         repo = (item.get("repository") or {}).get("full_name")
         path = item.get("path")
         if repo and path:
-            raw_url = f"https://raw.githubusercontent.com/{repo}/{ref or 'HEAD'}/{path}"
+            raw_url = f"https://raw.githubusercontent.com/{repo}/{ref or 'HEAD'}/{quote(path, safe='/')}"
             return await self.fetch_raw(raw_url, max_bytes)
         return None
 

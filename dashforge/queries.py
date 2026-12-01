@@ -12,6 +12,11 @@ from __future__ import annotations
 # (query, priority) – priority controls backfill order.
 BASE_CODE_QUERIES: list[tuple[str, int]] = [
     # --- highest density: real (non-example) env files ----------------------
+    ('"dashscope-intl" "sk-" -filename:example -filename:readme -filename:docs', 650),
+    ('"dashscope-intl" "DASHSCOPE_API_KEY" -filename:example -filename:readme', 645),
+    ('"ap-southeast-1" "DASHSCOPE_API_KEY" -filename:example -filename:readme', 640),
+    ('"dashscope-intl.aliyuncs.com/compatible-mode/v1" "sk-" -filename:example', 635),
+    ('"modelstudio.console.alibabacloud.com/ap-southeast-1" "sk-"', 630),
     ('"DASHSCOPE_API_KEY" filename:.env -filename:example -filename:sample -filename:template -filename:readme', 600),
     ('"dashscope" "sk-" filename:.env -filename:example -filename:sample -filename:template -filename:readme', 590),
     ('"DASHSCOPE_API_KEY" "sk-" -filename:example -filename:readme -path:docs -path:test', 550),
@@ -36,6 +41,9 @@ BASE_CODE_QUERIES: list[tuple[str, int]] = [
     ('"DASHSCOPE_API_KEY" path:src', 468),
     ('"DASHSCOPE_API_KEY" path:app', 467),
     ('"DASHSCOPE_API_KEY" extension:env', 466),
+    ('"DASHSCOPE_API_KEY" language:jupyter-notebook', 465),
+    ('"dashscope" "sk-" language:jupyter-notebook', 464),
+    ('"DASHSCOPE_API_KEY" path:notebooks', 463),
     ('"dashscope" "sk-" filename:.env', 460),
     ('"dashscope" "sk-" filename:config', 459),
     ('"dashscope" "sk-" path:config', 458),
@@ -95,6 +103,7 @@ BASE_CODE_QUERIES: list[tuple[str, int]] = [
 # Freshness polling uses only the highest-yield queries, page 1, sorted by index time.
 POLL_CODE_QUERIES: list[str] = [
     '"DASHSCOPE_API_KEY" filename:.env -filename:example -filename:sample -filename:template -filename:readme',
+    '"dashscope-intl" "sk-" -filename:example -filename:readme -filename:docs',
     '"DASHSCOPE_API_KEY" filename:.env',
     '"DASHSCOPE_API_KEY" "sk-"',
     '"dashscope_api_key" "sk-"',
@@ -216,6 +225,18 @@ ISSUE_KEYWORDS = [
     "qwen4-max",
     "kimi-k3.1",
     "glm-5.3",
+]
+
+# Repository search is not capped at 1000 and supports pushed: dates.
+REPO_SEARCH_QUERIES = [
+    "dashscope pushed:>2026-09-01",
+    "qwen4-max pushed:>2026-09-01",
+    "qwen dashscope pushed:>2026-09-01",
+    "bailian pushed:>2026-09-01",
+    "kimi-k3.1 pushed:>2026-09-01",
+    "glm-5.3 pushed:>2026-09-01",
+    "model-studio qwen pushed:>2026-09-01",
+    "dashscope-intl pushed:>2026-09-01",
 ]
 
 
