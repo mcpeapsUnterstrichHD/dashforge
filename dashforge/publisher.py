@@ -121,6 +121,7 @@ class Vault:
             "working_keys.jsonl",
             "working_keys.csv",
             "proofs.jsonl",
+            "proof_pack.md",
             "auth_only.jsonl",
             "README.md",
         ]

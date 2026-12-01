@@ -87,15 +87,16 @@ def candidate_paths(tree: dict, limit: int = 30) -> list[tuple[int, str, str, in
         if name == ".env":
             rank = 10 if "/" not in path else 11
         elif name.startswith(".env") or name.endswith(".env"):
-            rank = 12
+            if any(x in name for x in ("example", "sample", "template", "dist", "bak", "old")):
+                rank = 50
+            else:
+                rank = 12
         elif name in ("config.py", "settings.py", "config.yaml", "config.yml", "config.json",
                       "settings.yaml", "settings.yml", "settings.json", "application.yml",
                       "application.yaml", "application.properties", "appsettings.json"):
             rank = 20
         elif any(n in name for n in CONFIG_NAMES) and name.endswith(CONFIG_EXTS):
             rank = 30
-        elif name.endswith(".env.example") or name.endswith(".env.sample"):
-            rank = 40
         if rank:
             entries.append((rank, path, t.get("sha") or "", int(t.get("size") or 0)))
     entries.sort(key=lambda x: (x[0], len(x[1])))
@@ -319,7 +320,7 @@ class Harvester:
     # --------------------------------------------------------------- commits
     async def poll_commits_once(self) -> int:
         cfg = self.settings.harvest_cfg
-        lookback = int(cfg.get("commit_lookback_minutes", 240))
+        lookback = int(cfg.get("commit_lookback_minutes", 10080))
         overlap = int(cfg.get("commit_overlap_minutes", 45))
         since = self.db.kv_get("commit_since")
         if not since:
@@ -348,8 +349,12 @@ class Harvester:
                 message = (item.get("commit", {}).get("message") or "")
                 for ex in extract_from_text(message, "commit-message"):
                     found += self._store(ex, repo, "commit-message", item.get("html_url", ""), q)
-                # files/patch if GitHub included them
-                for f in item.get("files", []) or []:
+                # fetch the diff when the search response does not include files
+                files = item.get("files")
+                if not files:
+                    detail = await self.pool.get_commit(repo, sha)
+                    files = (detail or {}).get("files", []) if detail else []
+                for f in files or []:
                     patch = f.get("patch") or ""
                     for ex in extract_from_patch(patch):
                         found += self._store(
@@ -378,7 +383,7 @@ class Harvester:
         scan_until = iso(utcnow() - timedelta(hours=2))
         found_total = 0
         for kw in ISSUE_KEYWORDS:
-            q = f'"{kw}" created:>{since}'
+            q = f'{kw} created:>{since}'
             try:
                 data = await self.pool.search_issues(q, page=1, per_page=50)
             except GitHubError as exc:
@@ -394,6 +399,19 @@ class Harvester:
                     self.db.add_repo(repo, q, repo_priority(q))
                 for ex in extract_from_text(body, "issue-body")[: self.max_candidates]:
                     found_total += self._store(ex, repo, f"issue:{item.get('number')}", url, q)
+                # comments often contain pasted configs after a bug report
+                low = body.lower()
+                if repo and ("sk-" in low or "dashscope" in low):
+                    comments = await self.pool.get_json(
+                        f"/repos/{repo}/issues/{item.get('number')}/comments?per_page=100"
+                    )
+                    if isinstance(comments, list):
+                        for c in comments:
+                            cbody = c.get("body") or ""
+                            for ex in extract_from_text(cbody, "issue-comment")[: self.max_candidates]:
+                                found_total += self._store(
+                                    ex, repo, f"issue-comment:{item.get('number')}", url, q
+                                )
         self.db.kv_set("issue_since", scan_until)
         return found_total
 

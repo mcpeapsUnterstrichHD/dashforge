@@ -289,6 +289,15 @@ def cmd_reset_stale(args) -> int:
     return 0
 
 
+def cmd_requeue(args) -> int:
+    settings = load_settings(args.home)
+    db = Database(settings.db_path)
+    n = db.requeue(args.status)
+    console.print(f"[green]requeued[/] {n} keys: {', '.join(args.status)}")
+    db.close()
+    return 0
+
+
 def cmd_prune(args) -> int:
     settings = load_settings(args.home)
     db = Database(settings.db_path)
@@ -351,6 +360,10 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("reset-stale", help="re-queue stale checking keys")
     s.add_argument("--minutes", type=int, default=20)
     s.set_defaults(func=cmd_reset_stale)
+
+    s = sub.add_parser("requeue", help="re-queue keys by status")
+    s.add_argument("--status", nargs="+", default=["arrearage"])
+    s.set_defaults(func=cmd_requeue)
 
     s = sub.add_parser("prune", help="delete old checks/blobs")
     s.add_argument("--days", type=int, default=30)

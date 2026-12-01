@@ -31,7 +31,7 @@ harvest:
   issues_enabled: true
   commit_interval: 90
   issues_interval: 900
-  commit_lookback_minutes: 240
+  commit_lookback_minutes: 10080
   commit_overlap_minutes: 45
   issue_lookback_days: 3
   repo_mining: true

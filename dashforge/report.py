@@ -124,6 +124,24 @@ def build_report(
             )
         lines.append("")
 
+        lines.append("### Сырые доказательства генерации")
+        lines.append("")
+        lines.append("| Ключ | Model ID | HTTP | Latency | Usage | Ответ модели |")
+        lines.append("|---|---|---:|---:|---|---|")
+        for r in recent[:15]:
+            try:
+                p = json.loads(r.get("proof") or "{}")
+            except Exception:
+                p = {}
+            content = (p.get("content") or p.get("reasoning") or "").replace("|", "/").replace("\n", " ")[:120]
+            usage = p.get("usage") or {}
+            usage_s = f"in={usage.get('prompt_tokens','?')} out={usage.get('completion_tokens','?')}"
+            lines.append(
+                f"| `{mask_key(r.get('key',''))}` | `{p.get('model_id', r.get('best_model',''))}` | "
+                f"{p.get('http_status','')} | {p.get('latency_ms','')} ms | {usage_s} | `{content}` |"
+            )
+        lines.append("")
+
     top_sources = db_stats.get("top_sources", [])
     if top_sources:
         lines.append("## Топ источников")

@@ -177,7 +177,7 @@ def extract_from_text(text: str, path: str = "") -> list[Extracted]:
             "ACCESS_KEY",
         }
         if generic_var and file_has_dashscope:
-            score += 0.18
+            score += 0.27
 
         threshold = 0.5
         if kind == "plan":

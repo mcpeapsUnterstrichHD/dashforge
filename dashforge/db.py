@@ -347,6 +347,16 @@ class Database:
             self.conn.commit()
             return cur.rowcount
 
+    def requeue(self, statuses: Sequence[str]) -> int:
+        placeholders = ",".join("?" for _ in statuses)
+        with self.lock:
+            cur = self.conn.execute(
+                f"UPDATE keys SET status='new', next_check=NULL WHERE status IN ({placeholders})",
+                tuple(statuses),
+            )
+            self.conn.commit()
+            return cur.rowcount
+
     # --------------------------------------------------------------- queries
     def enqueue_queries(self, queries: Iterable[tuple[str, str, int, int, str | None]], depth: int = 0) -> int:
         now = iso()
@@ -590,7 +600,7 @@ class Database:
             recent = [
                 dict(r)
                 for r in self.conn.execute(
-                    "SELECT key, best_model, region, first_working, provenance FROM keys WHERE status='working' ORDER BY first_working DESC LIMIT 10"
+                    "SELECT key, best_model, region, first_working, provenance, proof FROM keys WHERE status='working' ORDER BY first_working DESC LIMIT 10"
                 ).fetchall()
             ]
             checked = self.conn.execute(

@@ -11,6 +11,13 @@ from __future__ import annotations
 
 # (query, priority) – priority controls backfill order.
 BASE_CODE_QUERIES: list[tuple[str, int]] = [
+    # --- explicit assignments (highest precision) ---------------------------
+    ('"DASHSCOPE_API_KEY=sk-" -filename:example -filename:readme -filename:sample -filename:template', 700),
+    ('"DASHSCOPE_API_KEY = sk-" -filename:example -filename:readme -filename:sample -filename:template', 695),
+    ('"DASHSCOPE_API_KEY":"sk-" -filename:example -filename:readme', 690),
+    ('"DASHSCOPE_API_KEY": "sk-" -filename:example -filename:readme', 689),
+    ('"dashscope_api_key=sk-" -filename:example -filename:readme -filename:sample -filename:template', 685),
+    ('"dashscope_api_key = sk-" -filename:example -filename:readme', 684),
     # --- highest density: real (non-example) env files ----------------------
     ('"dashscope-intl" "sk-" -filename:example -filename:readme -filename:docs', 650),
     ('"dashscope-intl" "DASHSCOPE_API_KEY" -filename:example -filename:readme', 645),
@@ -102,6 +109,7 @@ BASE_CODE_QUERIES: list[tuple[str, int]] = [
 
 # Freshness polling uses only the highest-yield queries, page 1, sorted by index time.
 POLL_CODE_QUERIES: list[str] = [
+    '"DASHSCOPE_API_KEY=sk-" -filename:example -filename:readme -filename:sample -filename:template',
     '"DASHSCOPE_API_KEY" filename:.env -filename:example -filename:sample -filename:template -filename:readme',
     '"dashscope-intl" "sk-" -filename:example -filename:readme -filename:docs',
     '"DASHSCOPE_API_KEY" filename:.env',
@@ -241,8 +249,28 @@ REPO_SEARCH_QUERIES = [
 
 
 def seed_queries() -> list[tuple[str, str, int, int, str | None]]:
-    """(q, kind, priority, depth, parent)"""
-    return [(q, "code", prio, 0, None) for q, prio in BASE_CODE_QUERIES]
+    """(q, kind, priority, depth, parent).
+
+    Density boost: real non-example .env files are worth ~10x a generic code hit,
+    so they are pulled ahead of everything else.
+    """
+    out: list[tuple[str, str, int, int, str | None]] = []
+    for q, prio in BASE_CODE_QUERIES:
+        low = q.lower()
+        if "filename:.env" in low and "-filename:example" in low:
+            prio += 600
+        elif "filename:.env" in low and "example" not in low:
+            prio += 500
+        elif "filename:.env" in low:
+            prio += 300
+        elif "path:config" in low or "filename:config" in low or "path:settings" in low:
+            prio += 200
+        elif "dashscope-intl" in low or "ap-southeast-1" in low:
+            prio += 150
+        elif "-filename:example -filename:readme -filename:sample" in low:
+            prio += 80
+        out.append((q, "code", prio, 0, None))
+    return out
 
 
 def shard_query(q: str, priority: int, total: int) -> list[tuple[str, str, int, int, str]]:

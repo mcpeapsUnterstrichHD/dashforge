@@ -108,6 +108,38 @@ class Exporter:
             "\n".join(json.dumps(p, ensure_ascii=False, default=str) for p in proofs),
         )
 
+        # ---- human-readable proof pack ----------------------------------
+        pack: list[str] = [
+            "# DashForge — proof pack",
+            "",
+            f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
+            "",
+            "Each block is a real flagship completion produced during validation.",
+            "",
+        ]
+        if not working:
+            pack.append("_No working keys in this run yet._")
+        for i, r in enumerate(working, 1):
+            p = _json(r, "proof", {})
+            pack.append(f"## {i}. `{r.get('key')}`")
+            pack.append("")
+            pack.append(f"- Model: **{p.get('model', r.get('best_model'))}** (`{p.get('model_id','')}`)")
+            pack.append(f"- Region: `{p.get('region', r.get('region'))}` / `{p.get('region_id','')}`")
+            pack.append(f"- Endpoint: `{p.get('endpoint','')}`")
+            pack.append(f"- HTTP: `{p.get('http_status')}`  latency: `{p.get('latency_ms')} ms`")
+            pack.append(f"- Request ID: `{p.get('request_id')}`")
+            pack.append(f"- Usage: `{json.dumps(p.get('usage') or {}, ensure_ascii=False)}`")
+            src = p.get("source") or {}
+            if src.get("repo"):
+                pack.append(f"- Source: [{src.get('repo')}]({src.get('url')}) `{src.get('path')}`")
+            pack.append("- Model output:")
+            pack.append("")
+            pack.append("```text")
+            pack.append((p.get("content") or p.get("reasoning") or "")[:1000])
+            pack.append("```")
+            pack.append("")
+        atomic_write(self.out / "proof_pack.md", "\n".join(pack))
+
         # ---- stats -------------------------------------------------------
         db_stats = self.db.stats()
         query_stats = self.db.query_stats()
@@ -145,6 +177,7 @@ class Exporter:
             "- `working_keys.jsonl` — полные карточки с матрицей моделей и proof\n"
             "- `by_model/*.txt` — ключи, подтверждённые конкретным флагманом\n"
             "- `proofs.jsonl` — только доказательства генерации\n"
+            "- `proof_pack.md` — человекочитаемый proof pack с полными ключами и ответами\n"
             "- `auth_only.jsonl` — ключи, прошедшие auth, но без генерации (arrearage/quota/no access)\n"
             "- `stats.json` — машинная статистика\n"
             "- `report.md` — человеческий отчёт (ключи замаскированы)\n",

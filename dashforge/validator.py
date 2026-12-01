@@ -238,19 +238,6 @@ class Validator:
             results[primary.id] = out
             self._record(key, region, out)
 
-            if out.category == "arrearage":
-                # account-wide condition; no point in spending flagship calls
-                self.db.finish_key(
-                    key,
-                    "arrearage",
-                    region=region.name,
-                    models={primary.id: _mini(out)},
-                    error_code=out.code,
-                    latency_ms=out.latency_ms,
-                    next_check=self._next_check("arrearage"),
-                )
-                return "arrearage"
-
             if out.ok or out.auth_valid:
                 auth_region = region
                 auth_outcome = out
@@ -282,18 +269,6 @@ class Validator:
                 next_check=self._next_check(status),
             )
             return status
-
-        # Rate limit on the very first flagship: keep the key and retry soon.
-        if auth_outcome.category == "rate_limited":
-            self.db.finish_key(
-                key,
-                "rate_limited",
-                region=auth_region.name,
-                models={k: _mini(v) for k, v in results.items()},
-                error_code=auth_outcome.code,
-                next_check=self._next_check("rate_limited"),
-            )
-            return "rate_limited"
 
         # ---- stage 2: test every strict flagship in the home region
         for spec in models:
