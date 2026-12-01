@@ -247,121 +247,100 @@ class Validator:
             # OpenRouter blocks datacentre IPs; prefer proxy egress.
             routes = [r for r in routes if r is not None] or [None]
         results: dict[str, Outcome] = {}
-        auth_region: Region | None = None
-        auth_outcome: Outcome | None = None
+        all_categories: set[str] = set()
+        best_region: Region | None = None
+        best_models: dict[str, Outcome] = {}
+        last_primary: Outcome | None = None
 
-        # ---- stage 1: find the key's home region and basic auth state
-        for region in regions:
-            out = await self.probe_model(key, region, primary, routes)
-            results[primary.id] = out
-            self._record(key, region, out)
-
-            if out.ok or out.auth_valid:
-                auth_region = region
-                auth_outcome = out
-                break
-
-        if auth_region is None or auth_outcome is None:
-            categories = {o.category for o in results.values()}
-            if categories and categories <= {"invalid_key"}:
-                self.db.finish_key(
-                    key,
-                    "dead",
-                    models={k: _mini(v) for k, v in results.items()},
-                    error_code="invalid_api_key",
-                    latency_ms=results[primary.id].latency_ms,
-                    next_check=self._next_check("dead"),
-                )
-                self.db.record_check(
-                    key, None, None, None, None, 401, "invalid_api_key", "invalid in all regions",
-                    "invalid_key", False,
-                )
-                return "dead"
-            status = "transient" if any(o.retryable for o in results.values()) else "error"
-            self.db.finish_key(
-                key,
-                status,
-                models={k: _mini(v) for k, v in results.items()},
-                error_code=auth_outcome.code if auth_outcome else "no_auth",
-                latency_ms=None,
-                next_check=self._next_check(status),
-            )
-            return status
-
-        # ---- stage 2: test every strict flagship in the home region
-        for spec in models:
-            if spec.id in results:
-                continue
-            use_routes = routes
-            if auth_outcome.proxy in routes:
-                use_routes = [auth_outcome.proxy] + [r for r in routes if r != auth_outcome.proxy]
-            out = await self.probe_model(key, auth_region, spec, use_routes)
-            self._record(key, auth_region, out)
-            if out.retryable and not out.ok and out.http_status is not None:
-                await asyncio.sleep(1.2)
-                retry = await self.probe_model(key, auth_region, spec, use_routes)
-                self._record(key, auth_region, retry)
-                if retry.ok or not retry.retryable:
-                    out = retry
-            results[spec.id] = out
-
-        # ---- stage 3: verdict
-        ok_specs = [m for m in models if results.get(m.id) and results[m.id].ok]
-        if ok_specs:
-            first = results[ok_specs[0].id]
-            proof = {
+        def _proof(region: Region, spec: ModelSpec, out: Outcome, region_models: dict) -> dict:
+            return {
                 "key": key,
-                "model": ok_specs[0].label,
-                "model_id": first.alias,
-                "region": auth_region.name,
-                "region_id": auth_region.region_id,
-                "endpoint": auth_region.chat_url,
-                "http_status": first.http_status,
-                "content": (first.content or "")[:500],
-                "reasoning": (first.reasoning or "")[:500],
-                "usage": first.usage,
-                "request_id": first.request_id,
-                "latency_ms": first.latency_ms,
-                "proxy": _proxy_id(first.proxy),
+                "model": spec.label,
+                "model_id": out.alias,
+                "region": region.name,
+                "region_id": region.region_id,
+                "endpoint": region.chat_url,
+                "http_status": out.http_status,
+                "content": (out.content or "")[:500],
+                "reasoning": (out.reasoning or "")[:500],
+                "usage": out.usage,
+                "request_id": out.request_id,
+                "latency_ms": out.latency_ms,
+                "proxy": _proxy_id(out.proxy),
                 "checked_at": iso_ms(),
                 "source": {"repo": row["repo"], "path": row["path"], "url": row["url"]},
-                "matrix": {m.id: _mini(results[m.id]) for m in models if m.id in results},
+                "matrix": {m: _mini(o) for m, o in region_models.items()},
                 "request": {
-                    "endpoint": auth_region.chat_url,
-                    "model": first.alias,
+                    "endpoint": region.chat_url,
+                    "model": out.alias,
                     "max_tokens": self.max_tokens,
-                    "enable_thinking": ok_specs[0].extra.get("enable_thinking"),
+                    "enable_thinking": spec.extra.get("enable_thinking"),
                 },
-                "raw_response": json.dumps(first.raw, ensure_ascii=False)[:4000] if first.raw else None,
+                "raw_response": json.dumps(out.raw, ensure_ascii=False)[:4000] if out.raw else None,
             }
+
+        def _win(region: Region, spec: ModelSpec, out: Outcome, region_models: dict) -> str:
+            proof = _proof(region, spec, out, region_models)
             evidence_path = self._save_evidence(key, proof)
             self.db.finish_key(
-                key,
-                "working",
-                region=auth_region.name,
-                best_model=ok_specs[0].id,
-                models={m.id: _mini(results[m.id]) for m in models if m.id in results},
-                error_code=None,
-                latency_ms=first.latency_ms,
-                next_check=self._next_check("working"),
-                proof=proof,
+                key, "working", region=region.name, best_model=spec.id,
+                models={m: _mini(o) for m, o in region_models.items()},
+                error_code=None, latency_ms=out.latency_ms,
+                next_check=self._next_check("working"), proof=proof,
             )
             self.db.kv_set("last_working_key", key)
             self.db.kv_set("last_working_at", iso())
-            log.info(
-                "WORKING %s via %s/%s in %sms proof=%s",
-                mask_key(key),
-                ok_specs[0].id,
-                auth_region.name,
-                first.latency_ms,
-                evidence_path,
-            )
+            log.info("WORKING %s via %s/%s in %sms proof=%s", mask_key(key), spec.id, region.name, out.latency_ms, evidence_path)
             if self.stats:
                 self.stats.inc("keys_working")
             return "working"
 
-        categories = {o.category for o in results.values()}
-        if "quota_exhausted" in categories:
+        # ---- iterate EVERY region; a key may auth on several platforms and
+        # ---- generate on a different one than the first auth hit.
+        for region in regions:
+            out = await self.probe_model(key, region, primary, routes)
+            self._record(key, region, out)
+            all_categories.add(out.category)
+            last_primary = out
+            region_models: dict[str, Outcome] = {primary.id: out}
+
+            if out.ok:
+                return _win(region, primary, out, region_models)
+            if not out.auth_valid:
+                continue
+
+            if best_region is None:
+                best_region = region
+                best_models = dict(region_models)
+                results = dict(region_models)
+
+            for spec in models:
+                if spec.id == primary.id:
+                    continue
+                use_routes = routes
+                if out.proxy in routes:
+                    use_routes = [out.proxy] + [r for r in routes if r != out.proxy]
+                o = await self.probe_model(key, region, spec, use_routes)
+                self._record(key, region, o)
+                if o.retryable and not o.ok and o.http_status is not None:
+                    await asyncio.sleep(1.0)
+                    retry = await self.probe_model(key, region, spec, use_routes)
+                    self._record(key, region, retry)
+                    if retry.ok or not retry.retryable:
+                        o = retry
+                region_models[spec.id] = o
+                all_categories.add(o.category)
+                if o.ok:
+                    return _win(region, spec, o, region_models)
+            if best_region is region:
+                best_models = dict(region_models)
+                results = dict(region_models)
+
+        # ---- verdict across all regions
+        categories = all_categories
+        if not categories or categories <= {"invalid_key"}:
+            status = "dead"
+        elif "quota_exhausted" in categories:
             status = "exhausted"
         elif "arrearage" in categories:
             status = "arrearage"
@@ -375,22 +354,22 @@ class Validator:
             status = "auth_only"
         elif "transient" in categories:
             status = "transient"
-        elif categories <= {"invalid_key"}:
-            status = "dead"
         else:
             status = "error"
 
         self.db.finish_key(
             key,
             status,
-            region=auth_region.name,
-            models={m.id: _mini(results[m.id]) for m in models if m.id in results},
-            error_code=next((results[m.id].code for m in models if m.id in results and results[m.id].code), None),
-            latency_ms=results[primary.id].latency_ms,
+            region=best_region.name if best_region else None,
+            models={m: _mini(o) for m, o in (best_models or {primary.id: last_primary}).items() if o},
+            error_code=next((o.code for o in (best_models or {}).values() if o and o.code), None),
+            latency_ms=last_primary.latency_ms if last_primary else None,
             next_check=self._next_check(status),
         )
-        if status == "dead" and self.stats:
-            self.stats.inc("keys_dead")
+        if status == "dead":
+            self.db.record_check(key, None, None, None, None, 401, "invalid_api_key", "invalid in all regions", "invalid_key", False)
+            if self.stats:
+                self.stats.inc("keys_dead")
         log.debug("key %s -> %s (%s)", mask_key(key), status, categories)
         return status
 
