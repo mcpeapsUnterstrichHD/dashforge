@@ -40,6 +40,7 @@ harvest:
   repo_search_enabled: true
   owned_repos_enabled: true
   web_enabled: true
+  hf_enabled: true
   events_enabled: true
   events_interval: 30
   events_pages: 3

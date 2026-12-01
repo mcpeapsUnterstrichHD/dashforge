@@ -102,6 +102,13 @@ def _decode_variants(text: str) -> list[str]:
         out_lines.append(new)
     if changed:
         variants.append("\n".join(out_lines))
+    # JWT payloads may embed an api_key/token claim
+    for jm in JWT_RE.finditer(text):
+        parts = jm.group(0).split(".")
+        if len(parts) >= 2:
+            dec = _try_b64(parts[1].replace("-", "+").replace("_", "/"))
+            if dec and _keyish(dec):
+                variants.append(dec)
     return variants
 
 DASHSCOPE_HINTS = ("dashscope", "aliyun", "bailian", "tongyi", "qwen", "百炼", "通义")

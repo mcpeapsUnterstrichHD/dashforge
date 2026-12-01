@@ -730,6 +730,16 @@ class Harvester:
                         real = href
                     if real.startswith("http") and "duckduckgo.com" not in real:
                         urls.append(real)
+                if not urls:
+                    # Bing fallback (DDG sometimes serves a bot challenge)
+                    try:
+                        br = await c.get("https://www.bing.com/search", params={"q": q, "count": 10})
+                        if br.status_code == 200:
+                            for href in re.findall(r'<li class="b_algo".*?<a href="(http[^"]+)"', br.text, re.S)[:8]:
+                                if "bing.com" not in href and "microsoft" not in href:
+                                    urls.append(href)
+                    except httpx.HTTPError:
+                        pass
                 for url in urls:
                     try:
                         pr = await c.get(url)
@@ -754,6 +764,60 @@ class Harvester:
                 log.info("web poll: new=%s", n)
             except Exception as exc:
                 log.debug("web poll error: %s", exc)
+            await self._sleep(1800)
+
+    # ------------------------------------------------------- HuggingFace
+    HF_TERMS = ["qwen", "dashscope", "bailian", "tongyi", "kimi", "glm", "zhipu"]
+    HF_FILES = ["app.py", ".env", "README.md", "config.py", "settings.py", "config.json", "config.yaml"]
+
+    async def poll_hf_once(self) -> int:
+        found = 0
+        headers = {"User-Agent": "dashforge/1.0"}
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers=headers) as c:
+            for term in self.HF_TERMS:
+                if self._stop.is_set():
+                    break
+                try:
+                    r = await c.get(
+                        "https://huggingface.co/api/spaces",
+                        params={"search": term, "limit": 40, "full": "true"},
+                    )
+                except httpx.HTTPError:
+                    continue
+                if r.status_code != 200:
+                    continue
+                try:
+                    spaces = r.json()
+                except Exception:
+                    continue
+                for sp in spaces[:30]:
+                    sid = sp.get("id")
+                    if not sid:
+                        continue
+                    if self.stats:
+                        self.stats.inc("hf_spaces")
+                    for fname in self.HF_FILES:
+                        url = f"https://huggingface.co/spaces/{sid}/raw/main/{fname}"
+                        try:
+                            pr = await c.get(url)
+                        except httpx.HTTPError:
+                            continue
+                        if pr.status_code != 200:
+                            continue
+                        text = pr.text
+                        for ex in extract_from_text(text, fname)[: self.max_candidates]:
+                            found += self._store(ex, "hf:" + sid, fname, url, "huggingface")
+                        found += self._store_pairs(text, "hf:" + sid, fname, url, "huggingface")
+                        await asyncio.sleep(0.15)
+        return found
+
+    async def run_hf(self) -> None:
+        while not self._stop.is_set():
+            try:
+                n = await self.poll_hf_once()
+                log.info("huggingface poll: new=%s", n)
+            except Exception as exc:
+                log.debug("hf poll error: %s", exc)
             await self._sleep(1800)
 
     # ------------------------------------------------------------------ all
@@ -781,6 +845,8 @@ class Harvester:
             tasks.append(asyncio.create_task(self.run_owned(), name="owned-repos"))
         if self.settings.harvest_cfg.get("web_enabled", True):
             tasks.append(asyncio.create_task(self.run_web(), name="web"))
+        if self.settings.harvest_cfg.get("hf_enabled", True):
+            tasks.append(asyncio.create_task(self.run_hf(), name="huggingface"))
         if self.settings.harvest_cfg.get("events_enabled", True):
             self._event_harvester = EventHarvester(self.settings, self.db, self.pool, self, self.stats)
             tasks.append(asyncio.create_task(self._event_harvester.run(), name="events"))
