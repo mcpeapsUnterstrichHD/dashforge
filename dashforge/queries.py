@@ -230,7 +230,7 @@ def shard_query(q: str, priority: int, total: int) -> list[tuple[str, str, int, 
     if total <= 1000:
         return children
     # If the query already has a partition qualifier, do not split further.
-    if " language:" in q or " path:" in q or " filename:" in q or " extension:" in q:
+    if " language:" in q or " path:" in q:
         return children
     child_priority = max(10, priority - 40)
     for lang in LANG_PARTITIONS:

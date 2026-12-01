@@ -81,7 +81,7 @@ def ensure_repo(client: httpx.Client, token: str, login: str, name: str, private
 
 
 def encrypt_secret(public_key: str, value: str) -> str:
-    pk = public.PublicKey(base64.b64decode(public_key), encoder=encoding.Base64)
+    pk = public.PublicKey(base64.b64decode(public_key))
     sealed = public.SealedBox(pk).encrypt(value.encode("utf-8"))
     return base64.b64encode(sealed).decode("ascii")
 
