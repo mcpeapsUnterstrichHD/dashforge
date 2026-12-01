@@ -31,6 +31,27 @@ regions:
     key_kinds: [standard]
     order: 40
 
+  - name: qcloud_hk
+    label: QwenCloud Hong Kong
+    region_id: cn-hongkong
+    base_url: https://cn-hongkong.maas.qwencloudapi.com/compatible-mode/v1
+    key_kinds: [standard]
+    order: 41
+
+  - name: qcloud_eu
+    label: QwenCloud Frankfurt
+    region_id: eu-central-1
+    base_url: https://eu-central-1.maas.qwencloudapi.com/compatible-mode/v1
+    key_kinds: [standard]
+    order: 42
+
+  - name: qcloud_jp
+    label: QwenCloud Tokyo
+    region_id: ap-northeast-1
+    base_url: https://ap-northeast-1.maas.qwencloudapi.com/compatible-mode/v1
+    key_kinds: [standard]
+    order: 43
+
   # Moonshot / Kimi native platform (sk- keys, same shape as DashScope).
   - name: moonshot_intl
     label: Moonshot / Kimi intl
@@ -139,11 +160,18 @@ regions:
     key_kinds: [plan]
     order: 10
 
+  - name: token_plan_cn
+    label: Token Plan China
+    region_id: cn-beijing
+    base_url: https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
+    key_kinds: [plan]
+    order: 16
+
 # STRICT flagship checks only. No cheap models are ever used to qualify a key.
 models:
   - id: qwen4-max
     label: QWEN 4 MAX
-    aliases: [qwen4-max, Qwen/Qwen4-Max, qwen/qwen4-max]
+    aliases: [qwen4-max, qwen4-max-preview, qwen4-max-latest, Qwen/Qwen4-Max, qwen/qwen4-max]
     extra:
       enable_thinking: false
     primary: true
