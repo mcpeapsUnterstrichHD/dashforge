@@ -209,6 +209,11 @@ class GitHubPool:
                 # invalid search query / validation failure – caller handles
                 return resp
 
+            if resp.status_code == 408:
+                st.failures += 1
+                await asyncio.sleep(backoff(attempt, 0.8, 12))
+                continue
+
             if 500 <= resp.status_code < 600:
                 st.failures += 1
                 await asyncio.sleep(backoff(attempt, 1.0, 20))
