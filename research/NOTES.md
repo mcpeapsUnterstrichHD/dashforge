@@ -266,7 +266,36 @@ description `Sha1-Hulud: The Second Coming`, random 18-char repo names, files
 `truffleSecrets.json`.  294,842 secret occurrences / 33,185 unique / **3,760 valid**.
 DashForge has dedicated dorks for these files and the description.
 
-## 11. Source URLs
+## 11. GitHub secret scanning & key revocation (2026-12-01)
+
+Source: https://docs.github.com/en/code-security/secret-scanning/introduction/supported-secret-scanning-patterns
+
+**Alibaba IS a GitHub secret-scanning partner**, but only for cloud AccessKeys:
+
+| Provider | Secret type | Partner | User alert | Push protection | Validity check |
+|---|---|---|---|---|---|
+| Alibaba | `alibaba_cloud_access_key_id`, `alibaba_cloud_access_key_secret` | ✓ | ✓ | ✓ | ✓ |
+
+- **Only the Alibaba Cloud AccessKey (LTAI…) is covered.**  There is **no**
+  `qwen` / `dashscope` / `bailian` / `modelstudio` / `moonshot` / `zhipu` /
+  `glm` pattern in the partner list.
+- Consequences for harvesting:
+  - **LTAI pairs**: detected at push, partner-notified to Alibaba, validity-checked,
+    often revoked/rotated quickly.  Push protection also blocks many LTAI commits.
+    → catch them via the realtime events firehose *before* revocation; expect
+    high dead-rate on old LTAI pairs.
+  - **DashScope `sk-…` keys: NOT covered** → no automatic GitHub→Alibaba
+    revocation pipeline.  They survive much longer in public repos.
+  - **Moonshot / Zhipu / GLM keys: NOT covered either** — this is consistent with
+    the working GLM-5.3 key DashForge found (`zhipu_coding`).
+  - OpenAI / Anthropic / DeepSeek / OpenRouter ARE partners with validity checks;
+    their leaked keys get revoked more aggressively than DashScope's.
+- Practical strategy: prioritise `sk-` DashScope + Moonshot/Zhipu (uncovered),
+  use realtime events for LTAI (short window), and never assume a leaked key is
+  dead just because it is public — GitGuardian measured 64% of 2022 secrets still
+  valid in 2026.
+
+## 12. Source URLs
 - https://www.alibabacloud.com/help/en/model-studio/models
 - https://www.alibabacloud.com/help/en/model-studio/text-generation-model
 - https://www.alibabacloud.com/help/en/model-studio/regions
