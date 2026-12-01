@@ -296,6 +296,18 @@ class GitHubPool:
             return data if isinstance(data, list) else []
         return []
 
+    async def get_events(self, page: int = 1, per_page: int = 100) -> list[dict]:
+        resp = await self.request(
+            "GET",
+            f"{self.api}/events",
+            kind="core",
+            params={"page": page, "per_page": min(100, per_page)},
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            return data if isinstance(data, list) else []
+        return []
+
     async def get_commit(self, repo: str, sha: str) -> dict | None:
         resp = await self.request("GET", f"{self.api}/repos/{repo}/commits/{sha}", kind="core")
         if resp.status_code == 200:

@@ -150,7 +150,7 @@ def classify(
 
     blob = f"{code or ''} {message or ''}".lower()
 
-    if "arrearage" in blob or "overdue" in blob or "good standing" in blob:
+    if "arrearage" in blob or "overdue" in blob or "good standing" in blob or "余额不足" in blob or "insufficient balance" in blob:
         out.category = "arrearage"
         return out
 

@@ -129,6 +129,13 @@ CREATE TABLE IF NOT EXISTS repo_tokens (
     token     TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS events (
+    id   TEXT PRIMARY KEY,
+    type TEXT,
+    repo TEXT,
+    ts   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS kv (
     k TEXT PRIMARY KEY,
     v TEXT
@@ -546,6 +553,28 @@ class Database:
                 "SELECT token FROM repo_tokens WHERE full_name=?", (full_name,)
             ).fetchone()
             return row["token"] if row else None
+
+    def repo_exists(self, full_name: str) -> bool:
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT 1 FROM repos WHERE full_name=?", (full_name,)
+            ).fetchone()
+            return row is not None
+
+    def get_repo(self, full_name: str) -> sqlite3.Row | None:
+        with self.lock:
+            return self.conn.execute(
+                "SELECT * FROM repos WHERE full_name=?", (full_name,)
+            ).fetchone()
+
+    def mark_event(self, event_id: str, etype: str, repo: str) -> bool:
+        with self.lock:
+            cur = self.conn.execute(
+                "INSERT OR IGNORE INTO events(id, type, repo, ts) VALUES (?, ?, ?, ?)",
+                (event_id, etype, repo, iso()),
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
 
     # -------------------------------------------------------------------- kv
     def kv_get(self, k: str, default: str | None = None) -> str | None:

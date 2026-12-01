@@ -40,13 +40,17 @@ harvest:
   repo_search_enabled: true
   owned_repos_enabled: true
   web_enabled: true
+  events_enabled: true
+  events_interval: 30
+  events_pages: 3
+  fresh_interval: 60
   max_candidates_per_file: 50
   max_file_bytes: 900000
   backfill_batch: 100
 
 validation:
-  workers: 12
-  global_concurrency: 40
+  workers: 24
+  global_concurrency: 80
   timeout: 45
   connect_timeout: 15
   max_attempts: 2

@@ -190,19 +190,36 @@ BASE_CODE_QUERIES: list[tuple[str, int]] = [
 
 # Freshness polling uses only the highest-yield queries, page 1, sorted by index time.
 POLL_CODE_QUERIES: list[str] = [
-    '"DASHSCOPE_API_KEY=sk-" -filename:example -filename:readme -filename:sample -filename:template',
+    '"sk-" filename:.env -filename:example -filename:sample -filename:template -filename:readme',
     '"DASHSCOPE_API_KEY" filename:.env -filename:example -filename:sample -filename:template -filename:readme',
-    '"dashscope-intl" "sk-" -filename:example -filename:readme -filename:docs',
-    '"DASHSCOPE_API_KEY" filename:.env',
+    '"DASHSCOPE_API_KEY=sk-" -filename:example -filename:readme -filename:sample -filename:template',
     '"DASHSCOPE_API_KEY" "sk-"',
     '"dashscope_api_key" "sk-"',
     '"dashscope" "sk-"',
-    '"DASHSCOPE_API_KEY=sk-"',
     '"sk-sp-" dashscope',
     '"dashscope.aliyuncs.com" "sk-"',
+    '"dashscope-intl" "sk-" -filename:example -filename:readme -filename:docs',
+    '"qwencloudapi.com" "sk-" -filename:example -filename:readme -filename:docs',
     '"qwen4-max" "sk-"',
     '"kimi-k3.1" "sk-"',
     '"glm-5.3" "sk-"',
+    '"MOONSHOT_API_KEY" filename:.env -filename:example -filename:sample -filename:template',
+    '"KIMI_API_KEY" filename:.env -filename:example -filename:sample -filename:template',
+    '"MOONSHOT_API_KEY" "sk-" -filename:example -filename:readme -path:docs',
+    '"api.moonshot" "sk-" -filename:example -filename:readme -path:docs',
+    '"ZHIPU_API_KEY" filename:.env -filename:example -filename:sample -filename:template',
+    '"BIGMODEL_API_KEY" filename:.env -filename:example -filename:sample -filename:template',
+    '"DASHSCOPE_API_KEY" filename:mcp.json',
+    '"sk-" filename:mcp.json',
+    '"sk-" filename:claude_desktop_config.json',
+    '"DASHSCOPE_API_KEY" filename:.claude.json',
+    '"sk-" filename:auth.json',
+    '"DASHSCOPE_API_KEY" filename:secrets.toml',
+    '"sk-" filename:secrets.toml',
+    '"DASHSCOPE_API_KEY" extension:ipynb',
+    '"sk-" filename:.env.production',
+    '"sk-" filename:.env.local',
+    '"DASHSCOPE_API_KEY" filename:application.yml',
 ]
 
 LANG_PARTITIONS = [
@@ -329,6 +346,40 @@ REPO_SEARCH_QUERIES = [
 ]
 
 
+def generate_dorks() -> list[str]:
+    """Combinatorial provider/var/file dorks for deep backfill."""
+    providers = [
+        "DASHSCOPE", "QWEN", "BAILIAN", "ALIBABA", "MOONSHOT", "KIMI",
+        "ZHIPU", "BIGMODEL", "GLM", "QWENCLOUD",
+    ]
+    suffixes = ["_API_KEY", "_KEY", "API_KEY", "api_key", "apiKey", "_TOKEN", "_SECRET"]
+    files = [
+        ".env", ".env.local", ".env.production", ".env.development", ".env.docker",
+        "config.py", "settings.py", "config.yaml", "config.json", "application.yml",
+        "application.properties", "secrets.toml", "mcp.json", "auth.json",
+        ".claude.json", "Dockerfile", "docker-compose.yml", "local.properties",
+        "gradle.properties", "appsettings.json", "wp-config.php", ".env.bak",
+        "keys.txt", "api_keys.txt", "values.yaml", "terraform.tfvars",
+    ]
+    out: list[str] = []
+    seen: set[str] = set()
+    for p in providers:
+        for s in suffixes:
+            for q in (
+                f'"{p}{s}" "sk-" -filename:example -filename:readme',
+                f'"{p}{s}=sk-" -filename:example -filename:readme',
+            ):
+                if q not in seen:
+                    seen.add(q)
+                    out.append(q)
+    for f in files:
+        q = f'"sk-" filename:{f} -filename:example -filename:sample -filename:template'
+        if q not in seen:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
 def seed_queries() -> list[tuple[str, str, int, int, str | None]]:
     """(q, kind, priority, depth, parent).
 
@@ -351,6 +402,11 @@ def seed_queries() -> list[tuple[str, str, int, int, str | None]]:
         elif "-filename:example -filename:readme -filename:sample" in low:
             prio += 80
         out.append((q, "code", prio, 0, None))
+    existing = {q for q, _, _, _, _ in out}
+    for q in generate_dorks():
+        if q not in existing:
+            existing.add(q)
+            out.append((q, "code", 900, 0, None))
     return out
 
 

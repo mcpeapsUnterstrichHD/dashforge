@@ -12,6 +12,7 @@ import httpx
 
 from .config import Settings
 from .db import Database
+from .events import EventHarvester
 from .extractor import Extracted, extract_from_patch, extract_from_text
 from .github_client import GitHubError, GitHubPool
 from .queries import (
@@ -198,11 +199,14 @@ class Harvester:
         self.max_pages = int(settings.gh.get("max_pages", 10))
         self.max_candidates = int(cfg.get("max_candidates_per_file", 50))
         self.max_file_bytes = int(cfg.get("max_file_bytes", 900_000))
-        self.fresh_interval = 180
+        self.fresh_interval = int(cfg.get("fresh_interval", 60))
         self._stop = asyncio.Event()
+        self._event_harvester: EventHarvester | None = None
 
     def stop(self) -> None:
         self._stop.set()
+        if self._event_harvester:
+            self._event_harvester.stop()
 
     async def _sleep(self, seconds: float) -> None:
         try:
@@ -697,6 +701,9 @@ class Harvester:
             tasks.append(asyncio.create_task(self.run_owned(), name="owned-repos"))
         if self.settings.harvest_cfg.get("web_enabled", True):
             tasks.append(asyncio.create_task(self.run_web(), name="web"))
+        if self.settings.harvest_cfg.get("events_enabled", True):
+            self._event_harvester = EventHarvester(self.settings, self.db, self.pool, self, self.stats)
+            tasks.append(asyncio.create_task(self._event_harvester.run(), name="events"))
         if not tasks:
             return
         try:

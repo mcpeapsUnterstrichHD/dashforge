@@ -96,6 +96,9 @@ def _valid_body(raw: str, kind: str) -> tuple[bool, str | None]:
         # rare long hex variants are accepted only with strong context later
         if re.fullmatch(r"[0-9a-f]{40,64}", body):
             return True, "hex-long"
+        # 2026 platforms may issue alphanumeric secrets; require strong context
+        if re.fullmatch(r"[A-Za-z0-9]{24,64}", body):
+            return True, "alnum"
         return False, "shape"
     # plan keys: opaque token, require some entropy and length
     if re.fullmatch(r"[A-Za-z0-9_\-]{16,120}", body):
@@ -201,7 +204,7 @@ def extract_from_text(text: str, path: str = "") -> list[Extracted]:
         threshold = 0.5
         if kind == "plan":
             threshold = 0.45
-        if shape == "hex-long":
+        if shape in ("hex-long", "alnum"):
             threshold = 0.75
         if score < threshold:
             continue
