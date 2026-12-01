@@ -45,6 +45,14 @@ class Exporter:
 
         # ---- plain key lists -------------------------------------------
         atomic_write(self.out / "working_keys.txt", "\n".join(r["key"] for r in working) + ("\n" if working else ""))
+        basic = [dict(r) for r in self.db.rows_by_status(["working_basic"])]
+        live = working + basic
+        atomic_write(self.out / "live_keys.txt", "\n".join(r["key"] for r in live) + ("\n" if live else ""))
+        atomic_write(self.out / "working_basic.txt", "\n".join(r["key"] for r in basic) + ("\n" if basic else ""))
+        atomic_write(
+            self.out / "working_basic.jsonl",
+            "\n".join(json.dumps(r, ensure_ascii=False, default=str) for r in basic),
+        )
 
         # ---- csv --------------------------------------------------------
         csv_path = self.out / "working_keys.csv"

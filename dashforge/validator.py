@@ -206,7 +206,7 @@ class Validator:
 
     def _next_check(self, status: str) -> str:
         cfg = self.settings.validation_cfg
-        if status == "working":
+        if status in ("working", "working_basic"):
             return after(hours=float(cfg.get("recheck_working_hours", 6)))
         if status in ("arrearage", "no_access", "exhausted", "auth_only"):
             return after(hours=float(cfg.get("recheck_auth_hours", 24)))
@@ -253,6 +253,7 @@ class Validator:
         best_region: Region | None = None
         best_models: dict[str, Outcome] = {}
         last_primary: Outcome | None = None
+        auth_regions: list[Region] = []
 
         def _proof(region: Region, spec: ModelSpec, out: Outcome, region_models: dict) -> dict:
             return {
@@ -281,21 +282,22 @@ class Validator:
                 "raw_response": json.dumps(out.raw, ensure_ascii=False)[:4000] if out.raw else None,
             }
 
-        def _win(region: Region, spec: ModelSpec, out: Outcome, region_models: dict) -> str:
+        def _win(region: Region, spec: ModelSpec, out: Outcome, region_models: dict, status: str = "working") -> str:
             proof = _proof(region, spec, out, region_models)
+            proof["status"] = status
             evidence_path = self._save_evidence(key, proof)
             self.db.finish_key(
-                key, "working", region=region.name, best_model=spec.id,
+                key, status, region=region.name, best_model=spec.id,
                 models={m: _mini(o) for m, o in region_models.items()},
                 error_code=None, latency_ms=out.latency_ms,
-                next_check=self._next_check("working"), proof=proof,
+                next_check=self._next_check(status), proof=proof,
             )
             self.db.kv_set("last_working_key", key)
             self.db.kv_set("last_working_at", iso())
-            log.info("WORKING %s via %s/%s in %sms proof=%s", mask_key(key), spec.id, region.name, out.latency_ms, evidence_path)
+            log.info("%s %s via %s/%s in %sms proof=%s", status.upper(), mask_key(key), spec.id, region.name, out.latency_ms, evidence_path)
             if self.stats:
-                self.stats.inc("keys_working")
-            return "working"
+                self.stats.inc("keys_working" if status == "working" else "keys_basic")
+            return status
 
         # ---- iterate EVERY region; a key may auth on several platforms and
         # ---- generate on a different one than the first auth hit.
@@ -310,6 +312,7 @@ class Validator:
                 return _win(region, primary, out, region_models)
             if not out.auth_valid:
                 continue
+            auth_regions.append(region)
 
             if best_region is None:
                 best_region = region
@@ -358,6 +361,21 @@ class Validator:
             status = "transient"
         else:
             status = "error"
+
+        # ---- last resort: the key still *generates*, just not on a flagship.
+        # For DashScope/QwenCloud regions we also try the cheap general models so
+        # live keys are not thrown away just because flagships are not activated.
+        if auth_regions and self.settings.validation_cfg.get("allow_basic_fallback", True):
+            fallbacks = self.settings.validation_cfg.get(
+                "fallback_models", ["qwen-plus", "qwen-turbo", "qwen-flash", "qwen3.8-flash"]
+            )
+            for region in auth_regions:
+                for mid in fallbacks:
+                    spec = ModelSpec(id=mid, label=mid, aliases=(mid,), extra={"enable_thinking": False})
+                    out = await self.probe_model(key, region, spec, routes)
+                    self._record(key, region, out)
+                    if out.ok:
+                        return _win(region, spec, out, {spec.id: out}, status="working_basic")
 
         self.db.finish_key(
             key,

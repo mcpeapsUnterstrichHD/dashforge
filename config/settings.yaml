@@ -70,6 +70,8 @@ validation:
   retry_rate_limit_minutes: 15
   retry_transient_minutes: 30
   accept_reasoning_only: true
+  allow_basic_fallback: true
+  fallback_models: [qwen-plus, qwen-turbo, qwen-flash, qwen3.8-flash]
   probe_prompt: "Reply with exactly: FORGE_OK"
   request_max_tokens: 8
   probe_temperature: 0
