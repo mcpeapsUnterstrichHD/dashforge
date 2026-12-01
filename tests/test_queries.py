@@ -16,4 +16,7 @@ def test_shard_saturated_only():
 
 
 def test_no_double_shard():
-    assert shard_query("q language:python", 50, 5000) == []
+    children = shard_query("q language:python", 50, 5000)
+    assert children
+    assert all(c[0].count(" language:") <= 1 for c in children)
+    assert all(c[0].count(" path:") <= 1 for c in children)

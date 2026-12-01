@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import timedelta
 from typing import Iterable
-from urllib.parse import quote
+from urllib.parse import quote, unquote
+
+import httpx
 
 from .config import Settings
 from .db import Database
@@ -43,37 +46,112 @@ SKIP_PATH_PARTS = (
     "third_party/",
     "third-party/",
 )
-CONFIG_EXTS = (".py", ".yaml", ".yml", ".json", ".toml", ".ini", ".conf", ".env", ".js", ".ts", ".go", ".java")
+CONFIG_EXTS = (".py", ".yaml", ".yml", ".json", ".toml", ".ini", ".conf", ".cfg", ".env", ".js", ".ts", ".go", ".java", ".php", ".rb", ".cs", ".properties", ".xml", ".plist")
 CONFIG_NAMES = (
-    "config",
-    "settings",
-    "credentials",
-    "secret",
-    "secrets",
-    "application",
-    "appsettings",
-    "environment",
-    "variables",
-    "llm",
-    "providers",
-    "model",
+    "config", "settings", "credentials", "secret", "secrets", "application",
+    "appsettings", "environment", "variables", "llm", "providers", "model",
+    "constants", "conf", "apikey", "api_key", "keys",
 )
+
+# 2026 leak hotspots (GitGuardian State of Secrets Sprawl 2026, CSA/Apiiro,
+# Truffle Security): MCP/agent configs, LLM gateways, Streamlit secrets,
+# CI/CD, IaC state, API-client exports, notebooks, logs and backups.
+MCP_AUTH_NAMES = {
+    "mcp.json", "claude_desktop_config.json", "cline_mcp_settings.json",
+    "settings.json", ".claude.json", "auth.json", "opencode.json",
+    "openclaw.json", "config.json", "mcp_settings.json", "servers.json",
+}
+MCP_AUTH_PATHS = (
+    ".claude/", ".codex/", ".qwen/", ".gemini/", ".continue/", ".cursor/",
+    ".vscode/mcp", ".roo/", ".windsurf/", ".openclaw/", ".config/opencode/",
+    ".config/github-copilot/", ".aider", ".codeium/", ".tabnine/",
+)
+BACKUP_NAMES = {
+    "env.txt", "keys.txt", "api_keys.txt", "secrets.txt", "credentials.json",
+    "serviceaccountkey.json", "google-credentials.json", "secrets.json",
+    "apikey.txt", "api_key.txt", "token.txt", "tokens.txt",
+}
+CONFIG_FILE_NAMES = {
+    "config.py", "settings.py", "constants.py", "conf.py", "config.yaml",
+    "config.yml", "config.json", "config.toml", "config.ini", "config.cfg",
+    "settings.yaml", "settings.yml", "settings.json", "settings.toml",
+    "application.yml", "application.yaml", "application.properties",
+    "bootstrap.yml", "bootstrap.yaml", "appsettings.json", "web.config",
+    "wp-config.php", "config.php", "database.php", "local.properties",
+    "gradle.properties", "info.plist", "strings.xml", "rocket.toml",
+    "next.config.js", "nuxt.config.ts", "vite.config.ts", "config.js",
+    "secrets.toml", "litellm_config.yaml", "config2.yaml",
+}
+CI_PATHS = (
+    ".github/workflows/", ".gitlab-ci.yml", "jenkinsfile", "azure-pipelines.yml",
+    ".travis.yml", ".circleci/", "bitbucket-pipelines.yml", ".drone.yml",
+    "cloudbuild.yaml", ".woodpecker/",
+)
+IAC_NAMES = {
+    "terraform.tfvars", "variables.tf", "values.yaml", "values-secret.yaml",
+    "secret.yaml", "secrets.yaml", "vars.yml", "vault.yml",
+}
+API_CLIENT_SUFFIX = (
+    ".postman_collection.json", ".postman_environment.json", ".bru", ".http", ".rest",
+)
+
+
+def _path_rank(low: str, name: str) -> int:
+    if name == ".env":
+        return 10 if "/" not in low else 11
+    if name.startswith(".env") or name.endswith(".env"):
+        if any(x in name for x in ("example", "sample", "template", "dist")):
+            return 50
+        if any(x in name for x in ("bak", "old", "save", "copy", "~", "backup")):
+            return 16
+        return 12
+    if name == "secrets.toml" or ".streamlit/secrets.toml" in low:
+        return 13
+    if name in MCP_AUTH_NAMES and any(p in low for p in MCP_AUTH_PATHS):
+        return 14
+    if name in ("mcp.json", "claude_desktop_config.json", "cline_mcp_settings.json", ".claude.json", "auth.json", "opencode.json"):
+        return 14
+    if name in BACKUP_NAMES:
+        return 16
+    if name in CONFIG_FILE_NAMES or name.startswith("application-") or name.startswith("appsettings."):
+        return 20
+    if name.startswith("docker-compose") or name.startswith("dockerfile") or "docker/.env" in low:
+        return 22
+    if any(p in low for p in CI_PATHS):
+        return 24
+    if name in IAC_NAMES or name.endswith(".tfvars") or name.endswith(".tfstate") or "group_vars/" in low:
+        return 26
+    if name.endswith(API_CLIENT_SUFFIX) or name.startswith("insomnia") or name.startswith("apidog") or name.startswith("apifox"):
+        return 28
+    if name.endswith(".ipynb"):
+        return 30
+    if any(n in name for n in CONFIG_NAMES) and name.endswith(CONFIG_EXTS):
+        return 32
+    if name.endswith(".log") or name in ("nohup.out", ".bash_history", ".zsh_history", "npm-debug.log", "yarn-error.log"):
+        return 40
+    if name == "readme.md":
+        return 60
+    return 0
 
 
 def repo_priority(query: str) -> int:
     q = (query or "").lower()
     if any(x in q for x in ("qwen4-max", "kimi-k3.1", "glm-5.3")):
         return 100
-    if "dashscope-intl" in q or "ap-southeast-1" in q:
+    if "dashscope-intl" in q or "ap-southeast-1" in q or "qwencloud" in q:
         return 100
+    if "moonshot" in q or "kimi" in q:
+        return 95
     if "filename:.env" in q or "path:config" in q or "path:settings" in q or "extension:env" in q:
         return 80
+    if "mcp" in q or "claude" in q or "secrets.toml" in q or "one-api" in q or "new-api" in q or "litellm" in q or "dify" in q:
+        return 75
     if "dashscope" in q or "bailian" in q:
         return 50
     return 10
 
 
-def candidate_paths(tree: dict, limit: int = 30) -> list[tuple[int, str, str, int]]:
+def candidate_paths(tree: dict, limit: int = 40) -> list[tuple[int, str, str, int]]:
     entries: list[tuple[int, str, str, int]] = []
     for t in (tree or {}).get("tree", []):
         if t.get("type") != "blob":
@@ -83,24 +161,29 @@ def candidate_paths(tree: dict, limit: int = 30) -> list[tuple[int, str, str, in
         if any(part in low for part in SKIP_PATH_PARTS):
             continue
         name = low.rsplit("/", 1)[-1]
-        rank = 0
-        if name == ".env":
-            rank = 10 if "/" not in path else 11
-        elif name.startswith(".env") or name.endswith(".env"):
-            if any(x in name for x in ("example", "sample", "template", "dist", "bak", "old")):
-                rank = 50
-            else:
-                rank = 12
-        elif name in ("config.py", "settings.py", "config.yaml", "config.yml", "config.json",
-                      "settings.yaml", "settings.yml", "settings.json", "application.yml",
-                      "application.yaml", "application.properties", "appsettings.json"):
-            rank = 20
-        elif any(n in name for n in CONFIG_NAMES) and name.endswith(CONFIG_EXTS):
-            rank = 30
+        rank = _path_rank(low, name)
         if rank:
             entries.append((rank, path, t.get("sha") or "", int(t.get("size") or 0)))
     entries.sort(key=lambda x: (x[0], len(x[1])))
     return entries[:limit]
+
+
+def decode_k8s_secret(text: str) -> str:
+    """Decode base64 `data:` values in a Kubernetes Secret YAML."""
+    if "kind: secret" not in text.lower() or "data:" not in text.lower():
+        return ""
+    import base64
+    import re as _re
+
+    out: list[str] = []
+    for m in _re.finditer(r"^\s{2,}([A-Za-z0-9_.\-]+):\s*([A-Za-z0-9+/=]{16,})\s*$", text, _re.M):
+        try:
+            decoded = base64.b64decode(m.group(2)).decode("utf-8", "ignore")
+        except Exception:
+            continue
+        if decoded:
+            out.append(f"{m.group(1)}={decoded}")
+    return "\n".join(out)
 
 
 
@@ -185,13 +268,18 @@ class Harvester:
     # ----------------------------------------------------------- repo mining
     async def mine_repo(self, row) -> int:
         full = row["full_name"]
-        info = await self.pool.get_repo(full)
+        token = self.db.get_repo_token(full)
+        if token:
+            info = await self.pool.get_repo_auth(full, token)
+            tree = await self.pool.get_tree_auth(full, info.get("default_branch") or "main", token) if info else None
+        else:
+            info = await self.pool.get_repo(full)
+            tree = await self.pool.get_tree(full, (info or {}).get("default_branch") or "main") if info else None
         if not info:
             self.db.finish_repo(full, 0, 0, "error")
             return 0
         branch = info.get("default_branch") or "main"
-        tree = await self.pool.get_tree(full, branch)
-        entries = candidate_paths(tree or {}, limit=30)
+        entries = candidate_paths(tree or {}, limit=40)
         if not entries:
             self.db.finish_repo(full, 0, 0, "done", branch)
             return 0
@@ -210,12 +298,17 @@ class Harvester:
                 raw = await self.pool.fetch_raw(
                     f"https://raw.githubusercontent.com/{full}/{quote(branch, safe='')}/{quote(path, safe='/')}",
                     self.max_file_bytes,
+                    token=token,
                 )
             if not raw:
                 return
             fetched += 1
             if self.stats:
                 self.stats.inc("files_fetched")
+            if path.lower().endswith((".yaml", ".yml")):
+                decoded = decode_k8s_secret(raw)
+                if decoded:
+                    raw = raw + "\n" + decoded
             extracted = extract_from_text(raw, path)[: self.max_candidates]
             for ex in extracted:
                 found += self._store(
@@ -244,6 +337,30 @@ class Harvester:
                     self.db.finish_repo(row["full_name"], 0, 0, "error")
 
         await asyncio.gather(*[worker(i) for i in range(max(1, workers))])
+
+    # --------------------------------------------------------- owned private
+    async def poll_owned_repos_once(self) -> int:
+        added = 0
+        for token in self.settings.github_tokens:
+            repos = await self.pool.user_repos(token)
+            for item in repos:
+                full = item.get("full_name")
+                if not full:
+                    continue
+                self.db.add_repo(full, "owned", 200)
+                if item.get("private"):
+                    self.db.set_repo_token(full, token)
+                added += 1
+        return added
+
+    async def run_owned(self) -> None:
+        while not self._stop.is_set():
+            try:
+                n = await self.poll_owned_repos_once()
+                log.info("owned repos: seen=%s", n)
+            except Exception as exc:
+                log.debug("owned repo poll failed: %s", exc)
+            await self._sleep(1800)
 
     # -------------------------------------------------------------- backfill
     async def ensure_seeded(self) -> None:
@@ -493,6 +610,68 @@ class Harvester:
                 log.exception("gist poll error: %s", exc)
             await self._sleep(300)
 
+    # ------------------------------------------------------------------ web
+    WEB_QUERIES = [
+        '"DASHSCOPE_API_KEY=sk-"',
+        '"DASHSCOPE_API_KEY" "sk-" site:blog.csdn.net',
+        '"DASHSCOPE_API_KEY" "sk-" site:juejin.cn',
+        '"DASHSCOPE_API_KEY" "sk-" site:developer.aliyun.com',
+        '"sk-" "dashscope" site:cnblogs.com',
+        '"MOONSHOT_API_KEY" "sk-"',
+        '"api.moonshot" "sk-"',
+        '"sk-" "百炼" "api"',
+        '"sk-" "dashscope.aliyuncs.com" -site:github.com',
+        '"BIGMODEL_API_KEY" "glm"',
+    ]
+
+    async def poll_web_once(self) -> int:
+        found_total = 0
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) dashforge/1.0"}
+        async with httpx.AsyncClient(timeout=25, follow_redirects=True, headers=headers) as c:
+            for q in self.WEB_QUERIES:
+                if self._stop.is_set():
+                    break
+                try:
+                    r = await c.get("https://html.duckduckgo.com/html/", params={"q": q})
+                except httpx.HTTPError:
+                    continue
+                if r.status_code != 200:
+                    continue
+                links = re.findall(r'class="result__a"[^>]*href="([^"]+)"', r.text)
+                urls: list[str] = []
+                for href in links[:8]:
+                    if "uddg=" in href:
+                        real = unquote(href.split("uddg=", 1)[1].split("&", 1)[0])
+                    else:
+                        real = href
+                    if real.startswith("http") and "duckduckgo.com" not in real:
+                        urls.append(real)
+                for url in urls:
+                    try:
+                        pr = await c.get(url)
+                    except httpx.HTTPError:
+                        continue
+                    if pr.status_code != 200:
+                        continue
+                    if self.stats:
+                        self.stats.inc("web_pages")
+                    text = pr.text
+                    for ex in extract_from_text(text, url)[: self.max_candidates]:
+                        domain = re.sub(r"^https?://", "", url).split("/", 1)[0]
+                        found_total += self._store(ex, "web:" + domain, url, url, q)
+                    await asyncio.sleep(0.4)
+                await asyncio.sleep(1.0)
+        return found_total
+
+    async def run_web(self) -> None:
+        while not self._stop.is_set():
+            try:
+                n = await self.poll_web_once()
+                log.info("web poll: new=%s", n)
+            except Exception as exc:
+                log.debug("web poll error: %s", exc)
+            await self._sleep(1800)
+
     # ------------------------------------------------------------------ all
     async def run(self, *, backfill: bool = True, fresh: bool = True, commits: bool = True, issues: bool = True, repos: bool = True, gists: bool = True):
         tasks = []
@@ -514,6 +693,10 @@ class Harvester:
             tasks.append(asyncio.create_task(self.run_gists(), name="gists"))
         if self.settings.harvest_cfg.get("repo_search_enabled", True):
             tasks.append(asyncio.create_task(self.run_repo_search(), name="repo-search"))
+        if self.settings.harvest_cfg.get("owned_repos_enabled", True):
+            tasks.append(asyncio.create_task(self.run_owned(), name="owned-repos"))
+        if self.settings.harvest_cfg.get("web_enabled", True):
+            tasks.append(asyncio.create_task(self.run_web(), name="web"))
         if not tasks:
             return
         try:

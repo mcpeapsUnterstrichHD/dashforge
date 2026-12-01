@@ -13,6 +13,7 @@ KEY_RE = re.compile(
     r"(?<![A-Za-z0-9_\-])sk-(sp-)?([A-Za-z0-9][A-Za-z0-9_\-]{14,120})(?![A-Za-z0-9_\-])"
 )
 VAR_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]{1,48})\s*[:=]\s*[\"']?\s*$")
+ZHIPU_RE = re.compile(r"(?<![A-Za-z0-9])([0-9a-f]{32}\.[A-Za-z0-9_\-]{16,})(?![A-Za-z0-9])")
 
 DASHSCOPE_HINTS = ("dashscope", "aliyun", "bailian", "tongyi", "qwen", "百炼", "通义")
 OTHER_PROVIDERS = (
@@ -123,6 +124,15 @@ def extract_from_text(text: str, path: str = "") -> list[Extracted]:
         return []
     low_file = text.lower()
     file_has_dashscope = any(h in low_file for h in DASHSCOPE_HINTS)
+    file_has_ai = file_has_dashscope or any(
+        h in low_file
+        for h in (
+            "moonshot", "kimi", "qwencloud", "bigmodel", "zhipu", "glm-",
+            "one-api", "new-api", "litellm", "dify", "fastgpt", "lobechat",
+            "nextchat", "open-webui", "ragflow", "maxkb", "mcp", "anthropic",
+            "deepseek", "langfuse", "portkey", "helicone",
+        )
+    )
     out: list[Extracted] = []
     seen: set[str] = set()
 
@@ -145,23 +155,32 @@ def extract_from_text(text: str, path: str = "") -> list[Extracted]:
         context = " ".join(window.split())[:400]
 
         score = 0.0
+        moonshot_var = bool(re.search(r"moonshot|kimi", low_var))
+        moonshot_ctx = any(h in low_window for h in ("moonshot", "kimi", "platform.kimi", "api.moonshot"))
+        zhipu_var = bool(re.search(r"bigmodel|zhipu|glm_api|zai", low_var))
         if re.search(r"dashscope|bailian|qwen|tongyi|alibaba", low_var):
             score += 0.62
         if any(h in low_window for h in ("dashscope", "aliyun", "bailian", "tongyi")):
             score += 0.28
         if file_has_dashscope:
             score += 0.08
+        if moonshot_var:
+            score += 0.7
+        elif moonshot_ctx:
+            score += 0.35
+        if zhipu_var:
+            score += 0.6
         if kind == "plan":
             score += 0.08
         if shape == "hex-long":
             score += 0.05
 
-        var_is_other = any(p in low_var for p in OTHER_PROVIDERS)
+        var_is_other = any(p in low_var for p in OTHER_PROVIDERS) and not moonshot_var and not zhipu_var
         line_has_dashscope = any(h in low_line for h in DASHSCOPE_HINTS)
         window_has_dashscope = any(h in low_window for h in DASHSCOPE_HINTS)
-        if var_is_other and not line_has_dashscope and not window_has_dashscope:
+        if var_is_other and not line_has_dashscope and not window_has_dashscope and not moonshot_ctx:
             score -= 0.8
-        if "deepseek" in low_window and not line_has_dashscope and not window_has_dashscope:
+        if "deepseek" in low_window and not line_has_dashscope and not window_has_dashscope and not moonshot_ctx:
             score -= 0.25
 
         # A generic key inside a DashScope-heavy file (base_url + DASHSCOPE var)
@@ -176,7 +195,7 @@ def extract_from_text(text: str, path: str = "") -> list[Extracted]:
             "MODEL_API_KEY",
             "ACCESS_KEY",
         }
-        if generic_var and file_has_dashscope:
+        if generic_var and file_has_ai:
             score += 0.27
 
         threshold = 0.5
@@ -196,6 +215,34 @@ def extract_from_text(text: str, path: str = "") -> list[Extracted]:
                 var=var or None,
                 context=context,
                 score=score,
+            )
+        )
+
+    # Zhipu / BigModel / Z.ai keys: {32-hex-id}.{secret}
+    for m in ZHIPU_RE.finditer(text):
+        raw = m.group(1)
+        if raw in seen:
+            continue
+        secret = raw.split(".", 1)[1]
+        if PLACEHOLDER_RE.search(secret) or len(set(secret.lower())) < 6:
+            continue
+        line, window, var = _line_context(text, m.start(), m.end())
+        low_var = (var or "").lower()
+        low_window = window.lower()
+        if not (
+            re.search(r"bigmodel|zhipu|glm|zai", low_var)
+            or any(h in low_window for h in ("bigmodel", "zhipu", "z.ai", "glm"))
+        ):
+            continue
+        seen.add(raw)
+        out.append(
+            Extracted(
+                key=raw,
+                kind="zhipu",
+                confidence=0.9,
+                var=var or None,
+                context=" ".join(window.split())[:400],
+                score=0.9,
             )
         )
     return out

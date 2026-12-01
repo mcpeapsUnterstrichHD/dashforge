@@ -20,8 +20,9 @@ def test_candidate_paths():
     assert ".env" in paths
     assert "backend/.env.local" in paths
     assert "config/settings.py" in paths
-    assert "README.md" not in paths
     assert all("node_modules" not in p for p in paths)
+    ranks = {p[1]: p[0] for p in candidate_paths(tree)}
+    assert ranks[".env"] < ranks["config/settings.py"]
 
 
 def test_repo_priority():

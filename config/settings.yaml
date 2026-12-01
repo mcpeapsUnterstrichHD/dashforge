@@ -38,6 +38,8 @@ harvest:
   repo_workers: 3
   gists_enabled: true
   repo_search_enabled: true
+  owned_repos_enabled: true
+  web_enabled: true
   max_candidates_per_file: 50
   max_file_bytes: 900000
   backfill_batch: 100

@@ -124,6 +124,11 @@ CREATE TABLE IF NOT EXISTS repos (
 );
 CREATE INDEX IF NOT EXISTS idx_repos_pick ON repos(status, priority, scanned_at);
 
+CREATE TABLE IF NOT EXISTS repo_tokens (
+    full_name TEXT PRIMARY KEY,
+    token     TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS kv (
     k TEXT PRIMARY KEY,
     v TEXT
@@ -526,6 +531,21 @@ class Database:
                 "SELECT status, COUNT(*) n, SUM(keys_found) keys FROM repos GROUP BY status"
             ).fetchall()
             return {r["status"]: {"n": r["n"], "keys": r["keys"] or 0} for r in rows}
+
+    def set_repo_token(self, full_name: str, token: str) -> None:
+        with self.lock:
+            self.conn.execute(
+                "INSERT INTO repo_tokens(full_name, token) VALUES (?, ?) ON CONFLICT(full_name) DO UPDATE SET token=excluded.token",
+                (full_name, token),
+            )
+            self.conn.commit()
+
+    def get_repo_token(self, full_name: str) -> str | None:
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT token FROM repo_tokens WHERE full_name=?", (full_name,)
+            ).fetchone()
+            return row["token"] if row else None
 
     # -------------------------------------------------------------------- kv
     def kv_get(self, k: str, default: str | None = None) -> str | None:

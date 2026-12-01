@@ -207,9 +207,18 @@ def classify(
         or "modelnotfound" in blob
         or "model not found" in blob
         or "invalid model" in blob
+        or "resource_not_found_error" in blob
+        or "model_not_found" in blob
         or (status == 404 and "model" in blob)
     ):
         out.category = "model_missing"
+        return out
+
+    if "exceeded_current_quota" in blob or "quota_error" in blob or "insufficient_quota" in blob:
+        out.category = "quota_exhausted"
+        return out
+    if "rate_limit_reached" in blob or "rate_limit" in blob:
+        out.category = "rate_limited"
         return out
 
     if status is not None and 500 <= status < 600:

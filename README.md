@@ -26,9 +26,23 @@ freshness poll     ─┘   (sk-…/sk-sp-…)  (dedupe)   (3 flagships,
 
 - **Harvest**: 12+ GitHub-токенов, у каждого своё окно 10 поисков/мин; обработка secondary limit
   (`try again in Xs`), ротация, cooldown, адаптивное шардирование запросов (обход лимита 1000
-  результатов), свежесть через `sort=indexed`, issues/PR, коммиты, публичные gists и
-  **repo mining** (обход дерева репозиториев, которые используют флагманы, и вытягивание
-  `.env`/config-файлов через raw.githubusercontent — без лимита поиска).
+  результатов), свежесть через `sort=indexed`, issues/PR, коммиты (с диффами), публичные gists,
+  **repo mining** (git tree + raw, включая приватные репозитории владельцев токенов),
+  **web-источник** (DuckDuckGo → CSDN/Juejin/Zhihu/Aliyun/блоги) и поиск по репозиториям
+  (`pushed:>date`).
+- **Где ищем (актуально на 2026)**: `.env`/`.env.*`/бэкапы, MCP-конфиги
+  (`mcp.json`, `claude_desktop_config.json`, `.claude/settings.json`, `.claude.json`,
+  `.codex/auth.json`, `.qwen/settings.json`, `opencode.json`, `auth.json`), LLM-шлюзы
+  (one-api/new-api, LiteLLM, Dify, FastGPT, LobeChat, NextChat, OpenWebUI, RAGFlow),
+  Streamlit `secrets.toml`, ноутбуки `.ipynb`, CI/CD, Docker, IaC (`tfvars`/`tfstate`/
+  k8s Secret base64), Postman/Bruno/`.http`, `application.yml`/`appsettings.json`/
+  `local.properties`, логи/history, README и китайские блоги.
+  Основано на GitGuardian State of Secrets Sprawl 2026 (MCP: 2 117 валидных ключей;
+  LLM-инфраструктура течёт в 5× быстрее провайдеров; 64% ключей 2022 года ещё активны),
+  CSA/Apiiro по Claude Code settings и Truffle Security. См. `research/NOTES.md`.
+- **Провайдеры/регионы**: DashScope (`intl`/`cn`/`hk`), QwenCloud
+  (`ap-southeast-1`/`cn-beijing`/`us-east-1`), Moonshot/Kimi (`api.moonshot.ai`/`.cn`),
+  Zhipu BigModel / Z.ai. Ключи `sk-` + 32 hex и `sk-sp-…`, а также Zhipu `id.secret`.
 - **Extract**: `sk-` + 32 hex и плановые `sk-sp-…`; контекстная привязка к DashScope; отсечение
   плейсхолдеров, `sk-proj-`, `sk-ant-`, `sk-or-v1-`, DeepSeek/OpenAI и прочего шума.
 - **Validate**: определение домашнего региона (`intl` / `cn` / `hk` и плановые endpoint-ы),

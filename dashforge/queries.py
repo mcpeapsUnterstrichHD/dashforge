@@ -11,6 +11,87 @@ from __future__ import annotations
 
 # (query, priority) – priority controls backfill order.
 BASE_CODE_QUERIES: list[tuple[str, int]] = [
+    # --- broadest high-density: any sk- in real .env files ------------------
+    ('"sk-" filename:.env -filename:example -filename:sample -filename:template -filename:readme', 1500),
+    ('"MOONSHOT_API_KEY" filename:.env -filename:example -filename:sample -filename:template', 1450),
+    ('"KIMI_API_KEY" filename:.env -filename:example -filename:sample -filename:template', 1448),
+    ('"ZHIPU_API_KEY" filename:.env -filename:example -filename:sample -filename:template', 1446),
+    ('"BIGMODEL_API_KEY" filename:.env -filename:example -filename:sample -filename:template', 1444),
+    ('"GLM_API_KEY" filename:.env -filename:example -filename:sample -filename:template', 1442),
+    ('"MOONSHOT_API_KEY" "sk-" -filename:example -filename:readme -path:docs', 1440),
+    ('"ZHIPU_API_KEY" -filename:example -filename:readme -path:docs', 1438),
+    ('"BIGMODEL_API_KEY" -filename:example -filename:readme -path:docs', 1436),
+    # --- fork-only corpus (code search normally de-prioritises/omits forks) --
+    ('"DASHSCOPE_API_KEY" filename:.env fork:true -filename:example -filename:sample -filename:template', 480),
+    ('"dashscope" "sk-" filename:.env fork:true -filename:example -filename:sample -filename:template', 475),
+    ('"DASHSCOPE_API_KEY" "sk-" fork:true -filename:example -filename:readme', 450),
+    ('"DASHSCOPE_API_KEY=sk-" fork:true -filename:example -filename:readme', 445),
+    # --- 2026 hotspots: MCP / agent configs (GitGuardian: 2.1k valid) -------
+    ('"DASHSCOPE_API_KEY" filename:mcp.json', 1400),
+    ('"DASHSCOPE_API_KEY" filename:claude_desktop_config.json', 1398),
+    ('"DASHSCOPE_API_KEY" filename:.claude.json', 1396),
+    ('"DASHSCOPE_API_KEY" path:.claude', 1394),
+    ('"DASHSCOPE_API_KEY" path:.codex', 1392),
+    ('"DASHSCOPE_API_KEY" path:.qwen', 1390),
+    ('"DASHSCOPE_API_KEY" filename:auth.json', 1388),
+    ('"DASHSCOPE_API_KEY" filename:opencode.json', 1386),
+    ('"sk-" filename:mcp.json', 1384),
+    ('"sk-" filename:claude_desktop_config.json', 1382),
+    ('"sk-" filename:.claude.json', 1380),
+    ('"sk-" path:.claude', 1378),
+    ('"sk-" filename:auth.json', 1376),
+    ('"sk-" filename:opencode.json', 1374),
+    ('"MOONSHOT_API_KEY" filename:mcp.json', 1372),
+    # --- LLM gateways / infra (leak 5x faster than providers) ---------------
+    ('"sk-" "one-api"', 1360),
+    ('"sk-" "new-api"', 1358),
+    ('"sk-" filename:litellm_config.yaml', 1356),
+    ('"DASHSCOPE_API_KEY" path:dify', 1354),
+    ('"DASHSCOPE_API_KEY" path:fastgpt', 1352),
+    ('"sk-" "lobechat"', 1350),
+    ('"sk-" "nextchat"', 1348),
+    ('"sk-" "open-webui"', 1346),
+    ('"DASHSCOPE_API_KEY" filename:config.yaml', 1344),
+    # --- Streamlit / notebooks / demos --------------------------------------
+    ('"DASHSCOPE_API_KEY" filename:secrets.toml', 1340),
+    ('"sk-" filename:secrets.toml', 1338),
+    ('"MOONSHOT_API_KEY" filename:secrets.toml', 1336),
+    ('"DASHSCOPE_API_KEY" extension:ipynb', 1334),
+    ('"sk-" "dashscope" extension:ipynb', 1332),
+    # --- CI/CD, Docker, IaC --------------------------------------------------
+    ('"DASHSCOPE_API_KEY" path:.github/workflows', 1320),
+    ('"DASHSCOPE_API_KEY" filename:docker-compose.yml', 1318),
+    ('"DASHSCOPE_API_KEY" filename:Dockerfile', 1316),
+    ('"sk-" filename:terraform.tfvars', 1314),
+    ('"sk-" extension:tfstate', 1312),
+    ('"DASHSCOPE_API_KEY" filename:values.yaml', 1310),
+    # --- backups / key dumps -------------------------------------------------
+    ('"DASHSCOPE_API_KEY" filename:.env.bak', 1300),
+    ('"DASHSCOPE_API_KEY" filename:.env.old', 1298),
+    ('"sk-" filename:keys.txt', 1296),
+    ('"sk-" filename:api_keys.txt', 1294),
+    # --- mobile / frontend / java -------------------------------------------
+    ('"DASHSCOPE_API_KEY" filename:local.properties', 1290),
+    ('"DASHSCOPE_API_KEY" filename:gradle.properties', 1288),
+    ('"DASHSCOPE_API_KEY" filename:appsettings.json', 1286),
+    ('"DASHSCOPE_API_KEY" filename:.env.production', 1284),
+    ('"sk-" filename:.env.production', 1282),
+    ('"sk-" filename:.env.local', 1280),
+    ('"DASHSCOPE_API_KEY" filename:application.yml', 1278),
+    ('"DASHSCOPE_API_KEY" filename:application.properties', 1276),
+    # --- Moonshot / Kimi native keys ---------------------------------------
+    ('"MOONSHOT_API_KEY" "sk-" -filename:example -filename:readme', 1320),
+    ('"KIMI_API_KEY" "sk-" -filename:example -filename:readme', 1315),
+    ('"api.moonshot" "sk-" -filename:example -filename:readme -path:docs', 1310),
+    ('"MOONSHOT_API_KEY=sk-" -filename:example -filename:readme', 1305),
+    ('"platform.kimi" "sk-" -filename:example -filename:readme', 1302),
+    # --- QwenCloud (new Singapore free-quota platform) ----------------------
+    ('"qwencloudapi.com" "sk-" -filename:example -filename:readme -filename:docs', 1300),
+    ('"qwencloudapi.com" "DASHSCOPE_API_KEY" -filename:example -filename:readme', 1290),
+    ('"qwencloudapi.com" filename:.env', 1280),
+    ('"maas.qwencloudapi.com" "sk-" -filename:example -filename:readme', 1270),
+    ('"qwencloud" "DASHSCOPE_API_KEY" -filename:example -filename:readme', 1260),
+    ('"qwencloud" "sk-" -filename:example -filename:readme', 1250),
     # --- explicit assignments (highest precision) ---------------------------
     ('"DASHSCOPE_API_KEY=sk-" -filename:example -filename:readme -filename:sample -filename:template', 700),
     ('"DASHSCOPE_API_KEY = sk-" -filename:example -filename:readme -filename:sample -filename:template', 695),
@@ -273,19 +354,29 @@ def seed_queries() -> list[tuple[str, str, int, int, str | None]]:
     return out
 
 
+SIZE_PARTITIONS = ["<200", "200..500", "500..1000", "1000..2000", "2000..5000", ">5000"]
+
+
 def shard_query(q: str, priority: int, total: int) -> list[tuple[str, str, int, int, str]]:
-    """Create child queries for a saturated query (max 1000 reachable results)."""
+    """Create child queries for a saturated query (max 1000 reachable results).
+
+    Each dimension is added only if not already present, so we never produce
+    useless queries like ``filename:.env filename:.env``.
+    """
     children: list[tuple[str, str, int, int, str]] = []
     if total <= 1000:
         return children
-    # If the query already has a partition qualifier, do not split further.
-    if " language:" in q or " path:" in q:
-        return children
-    child_priority = max(10, priority - 40)
-    for lang in LANG_PARTITIONS:
-        children.append((f"{q} language:{lang}", "code", child_priority, 1, q))
-    for path in PATH_PARTITIONS:
-        children.append((f"{q} path:{path}", "code", child_priority, 1, q))
-    for name in FILENAME_PARTITIONS:
-        children.append((f"{q} filename:{name}", "code", child_priority, 1, q))
+    child_priority = max(10, priority - 20)
+    if " language:" not in q:
+        for lang in LANG_PARTITIONS:
+            children.append((f"{q} language:{lang}", "code", child_priority, 1, q))
+    if " path:" not in q:
+        for path in PATH_PARTITIONS:
+            children.append((f"{q} path:{path}", "code", child_priority, 1, q))
+    if " filename:" not in q:
+        for name in FILENAME_PARTITIONS:
+            children.append((f"{q} filename:{name}", "code", child_priority, 1, q))
+    if " size:" not in q:
+        for size in SIZE_PARTITIONS:
+            children.append((f"{q} size:{size}", "code", child_priority, 1, q))
     return children

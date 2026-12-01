@@ -310,6 +310,61 @@ class GitHubPool:
             f"/repos/{full_name}/git/trees/{quote(branch, safe='')}?recursive=1"
         )
 
+    async def get_json_auth(self, url: str, token: str) -> dict | list | None:
+        if url.startswith("/"):
+            url = self.api + url
+        headers = {"Authorization": f"token {token}"}
+        try:
+            async with self._sem:
+                resp = await self._client.get(url, headers=headers, timeout=self.timeout)
+        except httpx.HTTPError:
+            return None
+        if resp.status_code == 200:
+            try:
+                return resp.json()
+            except Exception:
+                return None
+        return None
+
+    async def get_repo_auth(self, full_name: str, token: str) -> dict | None:
+        data = await self.get_json_auth(f"/repos/{full_name}", token)
+        return data if isinstance(data, dict) else None
+
+    async def get_tree_auth(self, full_name: str, branch: str, token: str) -> dict | None:
+        data = await self.get_json_auth(
+            f"/repos/{full_name}/git/trees/{quote(branch, safe='')}?recursive=1", token
+        )
+        return data if isinstance(data, dict) else None
+
+    async def user_repos(self, token: str, affiliation: str = "owner,collaborator,organization_member") -> list[dict]:
+        headers = {"Authorization": f"token {token}"}
+        out: list[dict] = []
+        for page in (1, 2):
+            try:
+                async with self._sem:
+                    resp = await self._client.get(
+                        f"{self.api}/user/repos",
+                        headers=headers,
+                        params={
+                            "affiliation": affiliation,
+                            "per_page": 100,
+                            "page": page,
+                            "sort": "updated",
+                        },
+                        timeout=self.timeout,
+                    )
+            except httpx.HTTPError:
+                break
+            if resp.status_code != 200:
+                break
+            chunk = resp.json()
+            if not isinstance(chunk, list) or not chunk:
+                break
+            out.extend(chunk)
+            if len(chunk) < 100:
+                break
+        return out
+
     async def get_json(self, url: str, kind: str = "core") -> dict | None:
         if url.startswith("/"):
             url = self.api + url
@@ -356,9 +411,10 @@ class GitHubPool:
             return await self.fetch_raw(raw_url, max_bytes)
         return None
 
-    async def fetch_raw(self, url: str, max_bytes: int = 900_000) -> str | None:
+    async def fetch_raw(self, url: str, max_bytes: int = 900_000, token: str | None = None) -> str | None:
         try:
-            resp = await self._client.get(url, timeout=30, follow_redirects=True)
+            headers = {"Authorization": f"token {token}"} if token else None
+            resp = await self._client.get(url, timeout=30, follow_redirects=True, headers=headers)
         except httpx.HTTPError:
             return None
         if resp.status_code != 200:

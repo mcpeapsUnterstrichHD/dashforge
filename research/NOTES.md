@@ -155,8 +155,63 @@ This drives the design: continuous freshness polling + large backfill + strict v
 not a one-shot scrape. The export is evidence-first; a key is never reported as working
 without a stored completion.
 
-## 8. Source URLs
+## 8. 2026 leak hotspots — where keys actually live
 
+Researched 2026-12-01. These drive the query corpus, repo-mining file ranks and
+the web source.
+
+**GitGuardian — State of Secrets Sprawl 2026** (17 Mar 2026)
+https://blog.gitguardian.com/the-state-of-secrets-sprawl-2026/
+- 28.65M new hardcoded secrets in public GitHub commits in 2025 (+34% YoY).
+- AI-service secrets: 1,275,105 detections (+81% YoY); 113,000 leaked DeepSeek keys.
+- **LLM infrastructure (orchestration/RAG/vector/gateways) leaks 5× faster than
+  core model providers.** 8 of the 10 fastest-growing detectors are AI services.
+- **MCP configuration files: 24,008 unique secrets, 2,117 valid (8.8%).**
+  Docs/quickstarts normalise hardcoding keys into MCP configs, CLI args and
+  connection strings.
+- Claude Code-assisted commits: 3.2% secret-leak rate vs 1.5% baseline.
+- Internal repos ~6× more likely to contain hardcoded secrets than public ones.
+- 28% of incidents originate outside repos (Slack/Jira/Confluence).
+- **64% of secrets confirmed valid in 2022 were still valid in Jan 2026** —
+  old leaked keys are frequently still active; do not age-out aggressively.
+- Shai-Hulud 2 supply-chain attack exfiltrates credentials to GitHub repos
+  created with compromised tokens; 59% of compromised machines were CI runners.
+
+**CSA / Apiiro — Claude Code settings leaks** (Nov 2026)
+https://labs.cloudsecurityalliance.org/research/csa-research-note-claude-code-settings-secret-leak-20261108/
+- 1,122 of 104,185 public copies of Claude Code settings files contained ≥1 secret.
+- Files: `.claude/settings.json`, `.claude.json`, shell history captured in settings.
+
+**Truffle Security** (Sep 2026)
+https://aviatrix.ai/threat-research-center/github-repositories-543000-credentials-exposed-2026/
+- 224M repos / 58B files scanned; 543,000 valid credentials still exposed;
+  median exposure 784 days.
+
+**Practical file/location map used by DashForge**
+
+| Tier | Files / locations | Why |
+|---|---|---|
+| 1 | `.env`, `.env.local`, `.env.production`, `.env.development`, `.env.docker`, `.env.dev`, `.env.deploy` | real runtime secrets |
+| 1 | `.env.bak`, `.env.old`, `.env.save`, `.env.copy`, `.env~`, `env.txt`, `keys.txt`, `api_keys.txt`, `secrets.txt` | forgotten backups |
+| 2 | MCP/agent: `mcp.json`, `claude_desktop_config.json`, `cline_mcp_settings.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.claude/settings.json`, `.claude.json`, `.codex/auth.json`, `.qwen/settings.json`, `.gemini/settings.json`, `.continue/config.json`, `opencode.json`, `auth.json`, `.openclaw/openclaw.json` | 2026 hotspot, 8.8% valid |
+| 2 | LLM gateways: one-api/new-api `config.json`/channel dumps, `litellm_config.yaml`, Dify `docker/.env`, FastGPT `config.json`, LobeChat/NextChat/OpenWebUI `.env`, RAGFlow/MaxKB/Bisheng `.env`, Langfuse `.env` | infra leaks 5× faster |
+| 2 | Streamlit `.streamlit/secrets.toml`, Gradio `app.py`, HF Spaces `app.py`/`.env` | demo apps hardcode keys |
+| 3 | Notebooks `*.ipynb` (Colab/Kaggle), `*.py` hardcoded `api_key=` | tutorials |
+| 3 | CI/CD: `.github/workflows/*.yml`, `.gitlab-ci.yml`, `Jenkinsfile`, `azure-pipelines.yml`, `.travis.yml`, `.circleci/config.yml`, `bitbucket-pipelines.yml` | env blocks |
+| 3 | Docker: `Dockerfile` ENV/ARG, `docker-compose*.yml`, `docker/.env` | build args |
+| 3 | IaC: `terraform.tfvars`, `*.tfstate`, `variables.tf`, Helm `values.yaml`, k8s `Secret` YAML (base64 `data:`), Ansible `group_vars` | state files contain plaintext |
+| 3 | API clients: Postman `*.postman_collection.json` / `*.postman_environment.json`, Insomnia exports, Bruno `*.bru`, `*.http`, `*.rest`, Apidog/Apifox exports | shared collections |
+| 4 | Java `application.yml`/`application.properties`/`application-dev.yml`/`bootstrap.yml`, .NET `appsettings.json`, PHP `wp-config.php`/`config.php`, Python `settings.py`/`config.py`/`constants.py`, Go `config.yaml`, Rust `Rocket.toml` | framework configs |
+| 4 | Mobile/frontend: `local.properties`, `gradle.properties`, `Info.plist`, `strings.xml`, `next.config.js`, `nuxt.config.ts`, `public/config.js`, `src/config.ts` | shipped secrets |
+| 5 | Logs/history: `*.log`, `nohup.out`, `.bash_history`, `.zsh_history`, `npm-debug.log` | accidental dumps |
+| 5 | README/docs, CSDN/Juejin/Zhihu/Aliyun developer blogs, Gists | tutorials paste full keys |
+
+DashForge implements: GitHub code-search queries for every tier, repo-mining
+file ranks (`_path_rank`), base64 decoding of k8s Secrets, Zhipu `id.secret`
+extraction, Moonshot/Kimi context acceptance, and a DuckDuckGo web source for
+Chinese blog platforms.
+
+## 9. Source URLs
 - https://www.alibabacloud.com/help/en/model-studio/models
 - https://www.alibabacloud.com/help/en/model-studio/text-generation-model
 - https://www.alibabacloud.com/help/en/model-studio/regions

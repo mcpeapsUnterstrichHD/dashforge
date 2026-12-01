@@ -8,6 +8,59 @@
 # Keys are region-specific. Standard keys only work on standard (sk-) endpoints.
 # Plan keys (sk-sp-) work on coding/token-plan endpoints.
 regions:
+  # QwenCloud is the Singapore-first platform that grants the qwen4-max free quota.
+  # Keys are platform/region bound, exactly like legacy DashScope keys.
+  - name: qcloud_intl
+    label: QwenCloud Singapore
+    region_id: ap-southeast-1
+    base_url: https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1
+    key_kinds: [standard]
+    order: 1
+
+  - name: qcloud_cn
+    label: QwenCloud Beijing
+    region_id: cn-beijing
+    base_url: https://cn-beijing.maas.qwencloudapi.com/compatible-mode/v1
+    key_kinds: [standard]
+    order: 15
+
+  - name: qcloud_us
+    label: QwenCloud US
+    region_id: us-east-1
+    base_url: https://us-east-1.maas.qwencloudapi.com/compatible-mode/v1
+    key_kinds: [standard]
+    order: 40
+
+  # Moonshot / Kimi native platform (sk- keys, same shape as DashScope).
+  - name: moonshot_intl
+    label: Moonshot / Kimi intl
+    region_id: global
+    base_url: https://api.moonshot.ai/v1
+    key_kinds: [standard]
+    order: 50
+
+  - name: moonshot_cn
+    label: Moonshot / Kimi CN
+    region_id: cn
+    base_url: https://api.moonshot.cn/v1
+    key_kinds: [standard]
+    order: 55
+
+  # Zhipu / Z.ai (sk- keys on Z.ai; BigModel id.secret keys are not sk-).
+  - name: zhipu_cn
+    label: Zhipu BigModel CN
+    region_id: cn
+    base_url: https://open.bigmodel.cn/api/paas/v4
+    key_kinds: [standard, zhipu]
+    order: 60
+
+  - name: zai_intl
+    label: Z.ai intl
+    region_id: global
+    base_url: https://api.z.ai/api/paas/v4
+    key_kinds: [standard, zhipu]
+    order: 65
+
   - name: intl
     label: Singapore (intl)
     region_id: ap-southeast-1
