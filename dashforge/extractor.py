@@ -206,6 +206,14 @@ def extract_from_text(text: str, path: str = "") -> list[Extracted]:
             threshold = 0.45
         if shape in ("hex-long", "alnum"):
             threshold = 0.75
+        # Exact DashScope-shaped secrets are worth validating even with weak
+        # context: many real keys sit in generic API_KEY= slots.  The validator
+        # is the final arbiter (401 on every provider => dead).  Never override
+        # an explicit other-provider variable (DEEPSEEK_API_KEY=...).
+        if shape == "hex32":
+            threshold = 0.3
+            if not var_is_other and score < 0.3:
+                score = 0.3
         if score < threshold:
             continue
 

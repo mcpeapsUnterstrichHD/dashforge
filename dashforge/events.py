@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import re
 
 from .config import Settings
@@ -92,7 +93,10 @@ class EventHarvester:
         if not hint and commits:
             hint = any(AI_MSG_HINT.search(c.get("message") or "") for c in commits)
         if not hint and not known:
-            return 0
+            # sample a fraction of generic pushes: real keys often land in
+            # repos whose name/message gives no AI hint at all.
+            if random.random() > 0.15:
+                return 0
         found = 0
         shas = [c.get("sha") for c in commits[:5] if c.get("sha")]
         if not shas and head:
