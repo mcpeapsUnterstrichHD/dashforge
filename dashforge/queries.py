@@ -400,6 +400,18 @@ def generate_dorks() -> list[str]:
     add('"sk-or-v1-" "qwen"')
     add('"sk-or-v1-" "kimi"')
     add('"sk-or-v1-" "glm"')
+    # Alibaba / DashScope focused
+    for v in ("DASHSCOPE_API_KEY", "DASHSCOPE_KEY", "QWEN_API_KEY", "BAILIAN_API_KEY",
+              "ALIYUN_API_KEY", "TONGYI_API_KEY", "DASHSCOPE_ACCESS_KEY"):
+        add(f'"{v}" "sk-" -filename:example -filename:readme')
+    add('"dashscope.api_key" "sk-"')
+    add('"dashscope" "api_key" "sk-" -filename:example -filename:readme')
+    add('"X-DashScope-WorkSpace" "sk-"')
+    add('"bailian" "apiKey" "sk-"')
+    add('"modelscope" "dashscope" "sk-"')
+    add('"sk-" "dashscope" "workspace"')
+    add('"sk-" "百炼" -filename:example -filename:readme')
+    add('"sk-" "通义" -filename:example -filename:readme')
     return out
 
 

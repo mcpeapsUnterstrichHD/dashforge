@@ -437,6 +437,16 @@ class GitHubPool:
             return content.decode("utf-8", "ignore")
         return content.decode("utf-8", "ignore")
 
+    async def fetch_bytes(self, url: str, max_bytes: int = 5_000_000, token: str | None = None) -> bytes | None:
+        try:
+            headers = {"Authorization": f"token {token}"} if token else None
+            resp = await self._client.get(url, timeout=60, follow_redirects=True, headers=headers)
+        except httpx.HTTPError:
+            return None
+        if resp.status_code != 200:
+            return None
+        return resp.content[:max_bytes]
+
     # --------------------------------------------------------------- bootstrap
     async def bootstrap(self) -> list[dict]:
         """Resolve logins and rate limits for every token (core endpoints only)."""

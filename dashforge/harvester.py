@@ -114,6 +114,8 @@ def _path_rank(low: str, name: str) -> int:
         return 14
     if name in BACKUP_NAMES:
         return 16
+    if name.endswith((".db", ".sqlite", ".sqlite3")):
+        return 18
     if name in CONFIG_FILE_NAMES or name.startswith("application-") or name.startswith("appsettings."):
         return 20
     if name.startswith("docker-compose") or name.startswith("dockerfile") or "docker/.env" in low:
@@ -320,12 +322,15 @@ class Harvester:
                 return
             if sha and not self.db.mark_blob(sha, full, path):
                 return
+            raw_url = f"https://raw.githubusercontent.com/{full}/{quote(branch, safe='')}/{quote(path, safe='/')}"
+            if path.lower().endswith((".db", ".sqlite", ".sqlite3")):
+                data = await self.pool.fetch_bytes(raw_url, token=token)
+                if data:
+                    fetched += 1
+                    found += self._mine_sqlite(data, full, path, raw_url)
+                return
             async with sem:
-                raw = await self.pool.fetch_raw(
-                    f"https://raw.githubusercontent.com/{full}/{quote(branch, safe='')}/{quote(path, safe='/')}",
-                    self.max_file_bytes,
-                    token=token,
-                )
+                raw = await self.pool.fetch_raw(raw_url, self.max_file_bytes, token=token)
             if not raw:
                 return
             fetched += 1
@@ -351,6 +356,35 @@ class Harvester:
         if found:
             log.info("repo mined %s: files=%s new_keys=%s", full, fetched, found)
         return found
+
+    def _mine_sqlite(self, data: bytes, repo: str, path: str, url: str) -> int:
+        """Scan leaked SQLite dumps (one-api/new-api channel keys, etc.)."""
+        import sqlite3
+
+        try:
+            conn = sqlite3.connect(":memory:")
+            conn.deserialize(data)
+        except Exception:
+            return 0
+        n = 0
+        try:
+            tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+            for t in tables[:30]:
+                try:
+                    rows = conn.execute(f'SELECT * FROM "{t}" LIMIT 300').fetchall()
+                except Exception:
+                    continue
+                for row in rows:
+                    for val in row:
+                        if isinstance(val, str) and len(val) > 8:
+                            for ex in extract_from_text(val, path)[: self.max_candidates]:
+                                n += self._store(ex, repo, path, url, "db-mining")
+                            n += self._store_pairs(val, repo, path, url, "db-mining")
+        finally:
+            conn.close()
+        if n:
+            log.info("sqlite mined %s/%s: new_keys=%s", repo, path, n)
+        return n
 
     async def run_repos(self, workers: int = 3) -> None:
         async def worker(i: int):
@@ -425,6 +459,13 @@ class Harvester:
             children = shard_query(q, int(row["priority"] or 50), total)
             added = self.db.enqueue_queries(children, depth=1)
             log.info("sharded saturated query %r (+%s children, total=%s)", q[:70], added, total)
+        if found > 0:
+            # adaptive: productive dorks get boosted so their shards run sooner
+            with self.db.lock:
+                self.db.conn.execute(
+                    "UPDATE queries SET priority=MIN(2000, priority+60) WHERE id=?", (row["id"],)
+                )
+                self.db.conn.commit()
         log.info("backfill %r page=%s/%s total=%s new=%s", q[:70], page, self.max_pages, total, found)
         return found
 
@@ -607,12 +648,17 @@ class Harvester:
     async def poll_gists_once(self) -> int:
         since = self.db.kv_get("gist_since") or iso(utcnow() - timedelta(hours=6))
         found_total = 0
-        try:
-            gists = await self.pool.public_gists(since=since, page=1)
-        except GitHubError as exc:
-            log.debug("gist fetch failed: %s", exc)
-            return 0
-        for gist in gists[:100]:
+        gists: list[dict] = []
+        for page in (1, 2, 3):
+            try:
+                chunk = await self.pool.public_gists(since=since, page=page)
+            except GitHubError as exc:
+                log.debug("gist fetch failed: %s", exc)
+                break
+            if not chunk:
+                break
+            gists.extend(chunk)
+        for gist in gists[:300]:
             if self.stats:
                 self.stats.inc("gists_scanned")
             for name, meta in (gist.get("files") or {}).items():
