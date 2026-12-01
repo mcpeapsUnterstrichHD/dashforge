@@ -313,6 +313,20 @@ class GitHubPool:
             return data if isinstance(data, list) else []
         return []
 
+    async def graphql(self, query: str, variables: dict | None = None) -> dict | None:
+        resp = await self.request(
+            "POST",
+            f"{self.api}/graphql",
+            kind="core",
+            json_body={"query": query, "variables": variables or {}},
+        )
+        if resp.status_code == 200:
+            try:
+                return resp.json()
+            except Exception:
+                return None
+        return None
+
     async def get_commit(self, repo: str, sha: str) -> dict | None:
         resp = await self.request("GET", f"{self.api}/repos/{repo}/commits/{sha}", kind="core")
         if resp.status_code == 200:

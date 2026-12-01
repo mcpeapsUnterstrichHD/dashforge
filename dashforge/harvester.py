@@ -375,12 +375,46 @@ class Harvester:
             )
 
         await asyncio.gather(*[one(e) for e in entries])
+        if self.settings.harvest_cfg.get("history_mining", True) and (row["priority"] or 0) >= 50:
+            found += await self._mine_history(full, token)
         self.db.finish_repo(full, fetched, found, "done", branch)
         if self.stats:
             self.stats.inc("repos_scanned")
         if found:
             log.info("repo mined %s: files=%s new_keys=%s", full, fetched, found)
         return found
+
+    async def _mine_history(self, full: str, token: str | None) -> int:
+        """Keys committed and later deleted still exist in git history."""
+        n = 0
+        paths = [
+            ".env", ".env.local", ".env.production", "config.py", "config.yaml",
+            "config.json", "settings.py", "application.yml", "secrets.toml", "mcp.json",
+        ]
+        for p in paths:
+            try:
+                commits = await self.pool.get_json(f"/repos/{full}/commits?path={quote(p)}&per_page=4")
+            except Exception:
+                continue
+            if not isinstance(commits, list):
+                continue
+            for c in commits[:4]:
+                sha = c.get("sha")
+                if not sha:
+                    continue
+                if not self.db.mark_commit(sha, full, (c.get("commit", {}).get("committer") or {}).get("date", "")):
+                    continue
+                detail = await self.pool.get_commit(full, sha)
+                if not detail:
+                    continue
+                for f in detail.get("files", []) or []:
+                    patch = f.get("patch") or ""
+                    for ex in extract_from_patch(patch):
+                        n += self._store(ex, full, f.get("filename", ""), c.get("html_url", ""), "history-mining")
+                    n += self._store_pairs(patch, full, f.get("filename", ""), c.get("html_url", ""), "history-mining")
+        if n:
+            log.info("history mined %s: new_keys=%s", full, n)
+        return n
 
     def _mine_sqlite(self, data: bytes, repo: str, path: str, url: str) -> int:
         """Scan leaked SQLite dumps (one-api/new-api channel keys, etc.)."""
@@ -484,11 +518,12 @@ class Harvester:
             children = shard_query(q, int(row["priority"] or 50), total)
             added = self.db.enqueue_queries(children, depth=1)
             log.info("sharded saturated query %r (+%s children, total=%s)", q[:70], added, total)
-        if found > 0:
-            # adaptive: productive dorks get boosted so their shards run sooner
+        if found >= 3:
+            # adaptive: only genuinely productive dorks get boosted (avoid
+            # flooding the queue with tiny zero-yield shards).
             with self.db.lock:
                 self.db.conn.execute(
-                    "UPDATE queries SET priority=MIN(2000, priority+60) WHERE id=?", (row["id"],)
+                    "UPDATE queries SET priority=MIN(1600, priority+40) WHERE id=?", (row["id"],)
                 )
                 self.db.conn.commit()
         log.info("backfill %r page=%s/%s total=%s new=%s", q[:70], page, self.max_pages, total, found)
@@ -876,6 +911,41 @@ class Harvester:
                 log.debug("hf poll error: %s", exc)
             await self._sleep(1800)
 
+    # ------------------------------------------------------- Discussions
+    DISCUSSION_TERMS = ["DASHSCOPE_API_KEY", "dashscope sk-", "MOONSHOT_API_KEY", "qwen api key", "glm-5.3", "LTAI"]
+
+    async def poll_discussions_once(self) -> int:
+        found = 0
+        query = """
+        query($q:String!) {
+          search(query:$q, type:DISCUSSION, first:50) {
+            nodes { ... on Discussion { title body url repository { nameWithOwner } } }
+          }
+        }
+        """
+        for term in self.DISCUSSION_TERMS:
+            if self._stop.is_set():
+                break
+            data = await self.pool.graphql(query, {"q": term})
+            nodes = ((data or {}).get("data") or {}).get("search", {}).get("nodes", []) if data else []
+            for node in nodes:
+                body = (node or {}).get("body") or ""
+                repo = ((node or {}).get("repository") or {}).get("nameWithOwner", "")
+                url = (node or {}).get("url", "")
+                for ex in extract_from_text(body, "discussion")[: self.max_candidates]:
+                    found += self._store(ex, repo, "discussion", url, "discussions")
+                found += self._store_pairs(body, repo, "discussion", url, "discussions")
+        return found
+
+    async def run_discussions(self) -> None:
+        while not self._stop.is_set():
+            try:
+                n = await self.poll_discussions_once()
+                log.info("discussions poll: new=%s", n)
+            except Exception as exc:
+                log.debug("discussions poll error: %s", exc)
+            await self._sleep(900)
+
     # ------------------------------------------------------------------ all
     async def run(self, *, backfill: bool = True, fresh: bool = True, commits: bool = True, issues: bool = True, repos: bool = True, gists: bool = True):
         tasks = []
@@ -903,6 +973,8 @@ class Harvester:
             tasks.append(asyncio.create_task(self.run_web(), name="web"))
         if self.settings.harvest_cfg.get("hf_enabled", True):
             tasks.append(asyncio.create_task(self.run_hf(), name="huggingface"))
+        if self.settings.harvest_cfg.get("discussions_enabled", True):
+            tasks.append(asyncio.create_task(self.run_discussions(), name="discussions"))
         if self.settings.harvest_cfg.get("events_enabled", True):
             self._event_harvester = EventHarvester(self.settings, self.db, self.pool, self, self.stats)
             tasks.append(asyncio.create_task(self._event_harvester.run(), name="events"))

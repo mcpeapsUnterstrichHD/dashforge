@@ -41,6 +41,9 @@ harvest:
   owned_repos_enabled: true
   web_enabled: true
   hf_enabled: true
+  discussions_enabled: true
+  history_mining: true
+  repo_search_pages: 10
   events_enabled: true
   events_interval: 30
   events_pages: 3
